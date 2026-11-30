@@ -358,6 +358,11 @@ html.glass .conv[aria-current="true"] { --conv-bg: var(--press); background: rgb
 }
 .msgs { max-width: var(--col); margin: 0 auto; padding: 28px 24px 24px; }
 .msg { margin: 0 0 22px; animation: rise 0.18s var(--ease) both; }
+/* off screen, a part of the conversation is not styled or laid out: a long one
+   (robin's: 40,000 elements) made every key in the message box take 26–30ms
+   instead of 16 (2026-11-30 "입력할때마다 끊기는데"). The clip margin keeps
+   what reaches out of a part (the step dots, focus rings) painted and clickable */
+.msgs > * { content-visibility: auto; contain-intrinsic-size: auto 120px; overflow-clip-margin: 24px; }
 .msg-user { display: flex; justify-content: flex-end; margin-top: 30px; }
 .bubble-col { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: min(85%, 640px); min-width: 0; }
 .bubble-col .bubble { max-width: 100%; }

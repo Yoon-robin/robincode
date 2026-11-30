@@ -2128,7 +2128,9 @@ export default function App() {
   }, (up) => dispatch({ type: "link", up })), []);
   useEffect(() => { if (state.ready) loadSessions(); }, [state.ready, state.sessionFile, state.busy, state.running.length, loadSessions]);
   // the taskbar shows it too: a question waiting, or still running
-  const waiting = !!askingTool(state);
+  // (it goes through every tool of the conversation: once when they change, not at every key)
+  const asking = useMemo(() => askingTool(state), [state.items]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waiting = !!asking;
   useEffect(() => {
     const name = state.title ? `${state.title} · RobinCode` : `RobinCode · ${state.info.chat ? "일반 대화" : state.info.folder}`;
     document.title = waiting ? `허락을 기다려요 · ${name}` : state.busy ? `도는 중 · ${name}` : name;
@@ -2378,7 +2380,6 @@ export default function App() {
     info: state.info, running: state.running, sessionFile: state.sessionFile, sessions: state.sessions, version: state.version,
   }), [state.fake, state.git, state.gpu, state.gpuFake, state.gpuJob, state.info, state.running, state.sessionFile, state.sessions, state.version]);
 
-  const asking = askingTool(state);
   askingRef.current = asking;
   onUnsent.current = (items, why) => {
     giveBack(items);
@@ -2436,6 +2437,10 @@ export default function App() {
   useEffect(() => {
     const onKey = (e) => {
       if (e.isComposing) return;
+      // a plain letter (most of typing) is none of the keys below: no looking
+      // through the whole window for a sheet at every one of them (a long
+      // conversation is tens of thousands of elements)
+      if (!e.ctrlKey && !e.metaKey && e.key !== "Tab" && e.key !== "Escape" && !(asking && /^[1-4]$/.test(e.key))) return;
       // a sheet or the GPU window is open: its keys are its own
       if (document.querySelector("[aria-modal='true']")) return;
       // Ctrl+K: find a past conversation (the drawer opens on a narrow window)
