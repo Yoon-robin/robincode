@@ -36,6 +36,7 @@ import { maskOld, recallText } from "./context.mjs";
 import { addRecent, allFolders, cleanPath, folderExists, hideRecent, rows as folderRows, unhideRecent } from "./folders.mjs";
 import { danger, dropSecretLines, toolPath } from "./guard.mjs";
 import { hint as nearHint, nearest } from "./near.mjs";
+import { isCommit, restore as restoreSnap, take as takeSnap } from "./snaps.mjs";
 
 // Pi, loaded once its packages are there (getReady)
 let createAgentSession, DefaultResourceLoader, estimateTokens, ModelRuntime, SessionManager, compactWith, psOps, Type;
@@ -1087,6 +1088,7 @@ const approvalsFor = (conv) => ({
     // plan mode: said to the model at the start of each of robin's turns (not shown)
     pi.on("before_agent_start", () => {
       conv.changed = false;
+      warmSnap(conv);
       conv.testRounds = 0;
       // after a summary: the task list, the last plan and the files changed lately, once (B-422)
       const recall = conv.recall || "";
@@ -1221,7 +1223,12 @@ const approvalsFor = (conv) => ({
         return undefined;
       }
       // the file as it is right before the change runs (after robin said yes)
-      const going = () => { if (FILE_TOOLS.has(event.toolName)) beforeChange(conv, event.toolCallId, event.input?.path); return undefined; };
+      // a command: the folder as it is first, once after each of robin's messages (B-424)
+      const going = async () => {
+        if (FILE_TOOLS.has(event.toolName)) beforeChange(conv, event.toolCallId, event.input?.path);
+        if (COMMAND_TOOLS.has(event.toolName)) await snapBefore(conv, event.toolCallId);
+        return undefined;
+      };
       // plan mode has no such tools; one asked for anyway (an old turn's) is refused
       if (conv.mode === "plan" && !LOOK_TOOLS.includes(event.toolName)) return refused(event, "계획 모드라 고치거나 실행하지 않아요. 계획만 쓰세요.");
       // a plain conversation has only the web (an old call for another is refused)
@@ -1272,7 +1279,8 @@ const approvalsFor = (conv) => ({
 const FILE_TOOLS = new Set(["edit", "write"]);
 const BIG = 8e6; // a larger file is not kept, and going back leaves it
 const FILES = ".files";
-let shelf = null; // the conversation's (theShelf sets it): { file, dir, index: { calls: { toolCallId: { path, before, after, at } }, known: { key: hash } } }
+let shelf = null; // the conversation's (theShelf sets it): { file, dir, index: { calls: { toolCallId: { path, before, after, at } }, known: { key: hash },
+//   snaps: { toolCallId: commit } (the folder before that command, B-424), undos: [commit] (as it was before a putting back) } }
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 // Windows paths do not care about case
 const keyOf = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
@@ -1286,7 +1294,7 @@ function theShelf(conv = cur) {
   if (conv.shelf?.file !== file) {
     let index = {};
     try { index = JSON.parse(readFileSync(join(`${file}${FILES}`, "index.json"), "utf8")) || {}; } catch { /* nothing kept yet */ }
-    conv.shelf = { file, dir: `${file}${FILES}`, index: { calls: index.calls || {}, known: index.known || {} } };
+    conv.shelf = { file, dir: `${file}${FILES}`, index: { calls: index.calls || {}, known: index.known || {}, snaps: index.snaps || {}, undos: index.undos || [] } };
   }
   shelf = conv.shelf;
   return shelf;
@@ -1433,6 +1441,63 @@ function syncFiles() {
   }
   if (done.length) { keepShelf(); fileCache.at = 0; }
   return { done, left };
+}
+// ---- the folder before a turn's commands (B-424, snaps.mjs) -------------------
+// A command's work (npm, a script, mv, rm) is not on the shelf: before the first
+// command after each of robin's messages the folder is kept in a hidden git next
+// to the conversation (<conversation>.jsonl.files/git), and going back can put
+// the folder as it was then
+const COMMAND_TOOLS = new Set(["powershell", "bash"]);
+const snapDir = (conv) => join(conv.shelf.dir, "git");
+// the conversation's first one takes a while in a big folder (the whole folder
+// read once): started with robin's turn, so the first command waits less
+function warmSnap(conv) {
+  if (conv.chat || conv.mode === "plan" || conv.snapWarm || !theShelf(conv) || existsSync(join(snapDir(conv), "HEAD"))) return;
+  conv.snapWarm = takeSnap(snapDir(conv), conv.cwd);
+}
+async function snapBefore(conv, id) {
+  if (conv.chat || !theShelf(conv)) return;
+  const said = [...conv.session.sessionManager.getBranch()].reverse().find((x) => x.type === "message" && x.message.role === "user");
+  if (!said || conv.snapFor === said.id) return;
+  conv.snapFor = said.id;
+  await conv.snapWarm;
+  const r = await takeSnap(snapDir(conv), conv.cwd);
+  if (!r.commit) { if (conv.snapOff !== r.off) log("폴더를 담아 두지 못했어요(되감아도 명령이 한 일은 그대로):", r.off); conv.snapOff = r.off; return; }
+  conv.snapOff = null;
+  theShelf(conv).index.snaps[id] = r.commit;
+  keepShelf();
+}
+// going back from `back` to just before `target`: the folder as it was before
+// the first command after it on the branch left (null when none ran or none was kept)
+function snapAfter(back, target) {
+  if (!theShelf() || !back) return null;
+  const branch = session.sessionManager.getBranch(back);
+  const from = branch.findIndex((x) => x.id === target);
+  if (from < 0) return null;
+  for (const x of branch.slice(from)) {
+    if (x.type !== "message" || x.message.role !== "assistant") continue;
+    for (const p of x.message.content || []) if (p.type === "toolCall" && shelf.index.snaps[p.id]) return shelf.index.snaps[p.id];
+  }
+  return null;
+}
+// the folder put back as `commit` kept it; the files edit / write changed that
+// the shelf knows are noted as this server left them
+async function putFolder(commit) {
+  if (!theShelf() || !isCommit(commit) || !(Object.values(shelf.index.snaps).includes(commit) || shelf.index.undos.includes(commit))) {
+    const e = new Error("그 상태가 담겨 있지 않아요."); e.status = 404; throw e;
+  }
+  const mine = shelf;
+  const r = await restoreSnap(join(mine.dir, "git"), cwd, commit);
+  if (!r.undo) { const e = new Error(`폴더를 되돌리지 못했어요: ${r.off}`); e.status = 409; throw e; }
+  shelf = mine;
+  shelf.index.undos = [...shelf.index.undos.slice(-49), r.undo];
+  for (const p of r.done) {
+    const key = keyOf(absPath(p));
+    if (key in shelf.index.known) shelf.index.known[key] = take(absPath(p));
+  }
+  keepShelf();
+  fileCache.at = 0;
+  return { undo: r.undo, done: r.done, left: r.left.map((x) => ({ name: x.path, why: x.why })) };
 }
 
 // a conversation that is not on screen and has nothing going on is let go
@@ -2521,7 +2586,7 @@ const server = createServer(async (req, res) => {
         broadcast({ t: "reset", state: state(), quiet: true });
         const mine = isUser(target);
         send(res, 200, { back, text: mine ? wordsOf(target.message.content) : "", images: mine ? imagesOf(target.message.content) : [],
-          files: planNames(filePlan()) });
+          files: planNames(filePlan()), snap: snapAfter(back, target.id) });
         return;
       }
       case "/api/branch": {
@@ -2537,6 +2602,20 @@ const server = createServer(async (req, res) => {
         const open = isUser(to);
         send(res, 200, { text: open ? r.editorText ?? wordsOf(to.message.content) : null, images: open ? imagesOf(to.message.content) : [],
           files: planNames(filePlan()) });
+        return;
+      }
+      case "/api/folder-back": {
+        // the folder as it was before a command (from /api/rewind's `snap`), or
+        // as it was before that (`undo`); with `sync`, then the files edit /
+        // write changed as the conversation has them now
+        if (busyNow()) { send(res, 409, { error: "busy" }); return; }
+        try {
+          const r = await putFolder(String(body.commit || ""));
+          const done = new Set(r.done.map((p) => shown(absPath(p))));
+          const left = [...r.left];
+          if (body.sync) { const f = syncFiles(); for (const n of f.done) done.add(n); left.push(...f.left); }
+          send(res, 200, { undo: r.undo, done: [...done], left });
+        } catch (e) { send(res, e.status || 500, { error: e.message }); }
         return;
       }
       case "/api/files-sync":

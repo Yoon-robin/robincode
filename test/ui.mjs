@@ -578,6 +578,26 @@ ok((await call("/api/checks", { test: "" })).data.test === "", "시험 명령 �
   await page.waitForTimeout(200);
 }
 
+// ---- going back puts back what a command made too (B-424)
+{
+  const made = join(work, "snap-made.txt");
+  await say(win ? "명령 그대로: Set-Content -Path snap-made.txt -Value made" : "명령 그대로: echo made > snap-made.txt");
+  ok(await through() === "idle", "명령: 차례가 끝남");
+  ok(existsSync(made), "명령이 파일을 만듦");
+  await page.locator(".msg-user").last().hover();
+  await page.locator(".msg-user").last().getByRole("button", { name: "이 말 고쳐서 다시 보내기" }).click();
+  const all = page.locator(".toast").getByRole("button", { name: "명령까지 되돌리기" });
+  await all.waitFor({ timeout: 5000 }).catch(() => {});
+  ok(await all.count() === 1, `되감기 알림에 '명령까지 되돌리기' (${await page.locator(".toast").innerText().catch(() => "알림 없음")})`);
+  await all.click();
+  await page.locator(".toast", { hasText: "되돌렸어요" }).waitFor({ timeout: 8000 }).catch(() => {});
+  ok(!existsSync(made), `명령이 만든 파일이 없어짐 (${await page.locator(".toast").innerText().catch(() => "")})`);
+  await page.locator(".toast").getByRole("button", { name: "되돌리기", exact: true }).click();
+  await page.locator(".toast", { hasText: "원래대로 돌렸어요" }).waitFor({ timeout: 8000 }).catch(() => {});
+  ok(existsSync(made) && await page.locator(".msg-user", { hasText: "snap-made" }).count() >= 1, "되돌리기: 파일과 대화가 다시 그대로");
+  await box.fill("");
+}
+
 // ---- the foot's keys between 420 and 860: one stays (it was gone whole, B-440)
 {
   const size = page.viewportSize();

@@ -2255,7 +2255,8 @@ export default function App() {
   const rename = (s, name) => api("/api/rename", { path: s.path, name }).then(loadSessions).catch(fail);
   // back to just before one of robin's messages, its words (and pictures) in
   // the box to change and send again. Files edit / write changed after it
-  // stay as they are unless robin has them put back too; a command's work stays
+  // stay as they are unless robin has them put back too; a command's work too,
+  // when the folder was kept before it (`snap`, B-424)
   const rewind = async (item) => {
     const before = draft;
     const from = state.items.findIndex((x) => x.id === item.id);
@@ -2268,6 +2269,20 @@ export default function App() {
       focusBox();
       const back = () => api("/api/rewind", { id: r.back }).then(() => { setDraft(before); picturesRef.current?.([]); focusBox(); });
       const undo = { label: "되돌리기", run: () => back().catch(fail) };
+      // the whole folder as it was before the commands after this message, then the files edit / write changed
+      if (r.snap) {
+        const all = {
+          label: "명령까지 되돌리기",
+          run: () => api("/api/folder-back", { commit: r.snap, sync: true }).then((s) => say(syncWords(s, "되돌렸어요"), s.done.length ? {
+            label: "되돌리기",
+            run: () => back().then(() => api("/api/folder-back", { commit: s.undo })).then((u) => say(syncWords(u, "원래대로 돌렸어요"))).catch(fail),
+          } : undo)).catch(fail),
+        };
+        const kept = r.files?.length ? `그 뒤에 바꾼 ${filesWord(r.files)}와 명령이 한 일은 그대로예요.` : "명령이 한 일은 그대로예요.";
+        const filesOnly = r.files?.length ? [{ label: "파일만 되돌리기", run: () => api("/api/files-sync").then((s) => say(syncWords(s, "되돌렸어요"))).catch(fail) }] : [];
+        say(`이 말 앞으로 돌아왔어요. ${kept}`, [all, ...filesOnly, undo]);
+        return;
+      }
       if (!r.files?.length) {
         say(ran ? "이 말 앞으로 돌아왔어요. 명령이 한 일은 그대로예요." : "이 말 앞으로 돌아왔어요. 고쳐서 보내 주세요.", undo);
         return;
