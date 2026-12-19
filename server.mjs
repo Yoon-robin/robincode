@@ -2222,7 +2222,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=
 const DIST = join(here, "web", "dist");
 const PICKER = INSTALLED ? join(here, "picker") : resolve(here, "..", "ops", "windows", "robincode-picker");
 // an installed copy carries these itself (scripts/release-robincode.mjs)
-const PRETENDARD = INSTALLED ? join(here, "fonts", "pretendard") : resolve(here, "..", "robinmail", "plugins", "robinmail", "fonts", "pretendard");
+const PRETENDARD = INSTALLED ? join(here, "fonts", "pretendard") : join(here, "..", "assets", "pretendard");
 const ASSETS = INSTALLED ? join(here, "assets") : join(here, "..", "assets");
 const SHARED = {
   "/fonts/pretendard-latin.woff2": join(ASSETS, "pretendard-latin.woff2"),
