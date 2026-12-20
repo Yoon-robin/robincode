@@ -897,11 +897,11 @@ const shortDate = (iso) => { const d = new Date(iso); return Number.isNaN(d.getT
 // one word for where the updates stand: { kind, mark, tone, text, detail, relaunch }
 function updateStatus(v, u, now = Date.now()) {
   const checked = (at) => (at ? ` · ${ago(at, now)} 확인` : "");
-  if (u?.github) return { kind: "github", mark: "", text: "새 버전은 GitHub에서 받아 주세요." };
   if (u) {
     if (u.downloading) return { kind: "downloading", mark: "[ .. ]", text: `새 버전 ${verLabel(u.downloading).when}을 받는 중이에요`, detail: "다 받으면 여기서 다시 켤 수 있어요. 받는 동안에도 그대로 써요." };
     if (u.ready && u.ready !== u.version) return { kind: "ready", mark: "[NEW]", tone: "new", text: `새 버전 ${verLabel(u.ready).when}을 받아 뒀어요`, detail: "지금 다시 켜거나, 다음에 켤 때 바뀌어요.", relaunch: true };
-    if (u.shell) return { kind: "shell", mark: "[ !! ]", tone: "warn", text: `새 버전 ${verLabel(u.shell).when}은 ai.yoonrobin.xyz에서 다시 받아야 해요`, detail: "앱 껍데기(Electron)가 바뀐 버전이라 알아서 받지 못해요." };
+    if (u.setup && u.setup.version !== u.version) return { kind: "ready", mark: "[NEW]", tone: "new", text: `새 버전 ${verLabel(u.setup.version).when}을 받아 뒀어요`, detail: "다시 켜거나 닫을 때 설치돼요.", relaunch: true };
+    if (u.shell) return { kind: "shell", mark: "[ !! ]", tone: "warn", text: `새 버전 ${verLabel(u.shell).when}은 ${u.github ? "GitHub" : "ai.yoonrobin.xyz"}에서 다시 받아야 해요`, detail: "앱 껍데기(Electron)가 바뀐 버전이라 알아서 받지 못해요." };
     if (u.checking) return { kind: "checking", mark: "[ .. ]", text: "새 버전이 있는지 보는 중이에요" };
     if (u.error) return { kind: "error", mark: "[FAIL]", tone: "bad", text: "새 버전을 확인하지 못했어요", detail: `${u.error}${checked(u.checkedAt)}` };
     if (u.checkedAt) return { kind: "ok", mark: "[ OK ]", text: `최신 버전이에요${checked(u.checkedAt)}` };
@@ -1117,7 +1117,7 @@ function VersionPanel({ version: v, shellU: u, running, onClose, onError }) {
   const s = updateStatus(v, u, now);
   const l = verLabel(v.version);
   const busy = s.kind === "checking" || s.kind === "downloading";
-  const canCheck = u ? !u.github && !!shell?.checkUpdate : !!v.canCheck;
+  const canCheck = u ? !!shell?.checkUpdate : !!v.canCheck;
   const check = () => (u ? shell.checkUpdate() : api("/api/version", { check: true })).catch(onError);
   // a start again ends what runs: asked once more when something does
   const going = running.length;
@@ -1152,7 +1152,9 @@ function VersionPanel({ version: v, shellU: u, running, onClose, onError }) {
         <div>
           <p className="ver-state-text">{s.text}{busy && <span className="cursor" aria-hidden="true" />}</p>
           {s.detail && <p className="ver-detail">{s.detail}</p>}
-          {s.kind === "shell" && <p className="ver-detail"><a href="https://ai.yoonrobin.xyz/" target="_blank" rel="noreferrer">ai.yoonrobin.xyz에서 받기</a></p>}
+          {s.kind === "shell" && (u?.github
+            ? <p className="ver-detail"><a href="https://github.com/Yoon-robin/robincode/releases/latest" target="_blank" rel="noreferrer">GitHub에서 받기</a></p>
+            : <p className="ver-detail"><a href="https://ai.yoonrobin.xyz/" target="_blank" rel="noreferrer">ai.yoonrobin.xyz에서 받기</a></p>)}
         </div>
       </div>
       {s.relaunch && !shell?.relaunch && <p className="ver-detail">RobinCode를 닫았다가 다시 켜면 바뀌어요.</p>}
@@ -2122,7 +2124,7 @@ export default function App() {
   const toldNew = useRef("");
   useEffect(() => {
     const s = updateStatus(state.version, shellU);
-    const next = s.kind === "ready" ? shellU.ready : s.kind === "pending" ? state.version.pending.version : "";
+    const next = s.kind === "ready" ? (shellU.ready || shellU.setup?.version) : s.kind === "pending" ? state.version.pending.version : "";
     if (!next || toldNew.current === next) return;
     toldNew.current = next;
     say(s.kind === "ready" ? "새 버전을 받아 뒀어요. 다시 켜면 바뀌어요." : `새 버전이 GitHub에 있어요 (바뀐 것 ${state.version.pending.count}개).`,

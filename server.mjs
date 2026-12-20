@@ -42,6 +42,14 @@ import { isCommit, restore as restoreSnap, take as takeSnap } from "./snaps.mjs"
 // Pi, loaded once its packages are there (getReady)
 let createAgentSession, DefaultResourceLoader, estimateTokens, ModelRuntime, SessionManager, compactWith, psOps, Type;
 
+// RobinCode.exe runs this with the Node inside Electron (ELECTRON_RUN_AS_NODE,
+// no Node.js to install): what it starts again from process.execPath needs the
+// same, but the agent's commands must not get it (an Electron app such as VS
+// Code started from them would run as Node)
+const AS_NODE = process.env.ELECTRON_RUN_AS_NODE;
+delete process.env.ELECTRON_RUN_AS_NODE;
+const nodeEnv = (env = process.env) => (AS_NODE ? { ...env, ELECTRON_RUN_AS_NODE: AS_NODE } : env);
+
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -188,7 +196,7 @@ async function connectModel() {
     // ROBINCODE_FAKE_PORT: a test's own fake model, beside one already running
     modelPort = Number(process.env.ROBINCODE_FAKE_PORT) || 18093;
     if (!(await health(modelPort))) {
-      children.push(spawn(process.execPath, [join(here, "fake-model.mjs"), String(modelPort)], { stdio: "ignore", windowsHide: true }));
+      children.push(spawn(process.execPath, [join(here, "fake-model.mjs"), String(modelPort)], { stdio: "ignore", windowsHide: true, env: nodeEnv() }));
       for (let i = 0; i < 40 && !(await health(modelPort)); i++) await sleep(100);
     }
     apiKey = "fake";
@@ -295,7 +303,7 @@ function gpuProcess(command, { every } = {}) {
   if (ACCOUNT) return gpuRequest(command.replace(/^follow /, ""));
   if (FAKE_GPU) {
     return spawn(process.execPath, [join(here, "fake-gpu.mjs"), ...command.split(" ")],
-      { windowsHide: true, env: every ? { ...process.env, ROBINAI_EVERY: String(every) } : process.env });
+      { windowsHide: true, env: nodeEnv(every ? { ...process.env, ROBINAI_EVERY: String(every) } : process.env) });
   }
   // -n: no input, BatchMode: never a password prompt nobody can see;
   // ServerAlive: a connection that died (Wi-Fi changed, the lid closed) ends in
@@ -719,11 +727,11 @@ function setChecks(dir, change) {
   return checksOf(dir);
 }
 // one program, its output, and whether it ended well; `off()` ends it early
-function runFor(file, argv, { cwd: at, ms }) {
+function runFor(file, argv, { cwd: at, ms, env }) {
   let child;
   const done = new Promise((resolve) => {
     let out = "";
-    try { child = spawn(file, argv, { cwd: at, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { resolve({ missing: true, out: e.message }); return; }
+    try { child = spawn(file, argv, { cwd: at, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env }); } catch (e) { resolve({ missing: true, out: e.message }); return; }
     const keep = (b) => { out += b; if (out.length > 400000) out = out.slice(-200000); };
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
@@ -751,7 +759,7 @@ async function checkAfter(conv, path) {
     if (NO_JSON.test(abs)) return null;
     try { JSON.parse(readFileSync(abs, "utf8").replace(/^\uFEFF/, "")); } catch (e) { if (e instanceof SyntaxError) said = e.message; }
   } else if (ext === ".js" || ext === ".mjs" || ext === ".cjs") {
-    const r = await runFor(process.execPath, ["--check", abs], { cwd: conv.cwd, ms: CHECK_MS }).done;
+    const r = await runFor(process.execPath, ["--check", abs], { cwd: conv.cwd, ms: CHECK_MS, env: nodeEnv() }).done;
     if (!r.ok && !r.missing) said = plain(r.out);
     // JSX in a .js file (a bundler reads it, node does not): not an error of this change
     if (said && /Unexpected token '<'/.test(said)) {
@@ -3228,7 +3236,7 @@ async function selfUpdate() {
   if (!ours) return;
   log("RobinCode가 바뀌어서 새 버전으로 다시 켜요.");
   const argv = process.argv.slice(1);
-  const env = { ...process.env, ROBINCODE_UPDATED: "1" };
+  const env = nodeEnv({ ...process.env, ROBINCODE_UPDATED: "1" });
   if (HIDDEN) {
     spawn(process.execPath, argv, { detached: true, stdio: "ignore", windowsHide: true, env, cwd: process.cwd() }).unref();
     process.exit(0);

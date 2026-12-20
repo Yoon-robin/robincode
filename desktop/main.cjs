@@ -3,8 +3,9 @@
 // "이런거말고 exe로만들라고"). loader.cjs, built into the exe, runs this file
 // from the repository, so a `git pull` changes it without a new build.
 //
-// It starts `node server.mjs --pick --no-window` (the system Node, as before:
-// npm and the agent need it), shows a starting screen until the server prints
+// It starts `server.mjs --pick --no-window` with the Node inside this exe
+// (ELECTRON_RUN_AS_NODE: no Node.js to install; server.mjs keeps it from the
+// agent's commands), shows a starting screen until the server prints
 // "창 주소: <url>", then loads that address. A new address later (the server
 // took a new version from GitHub and started again under the same parent)
 // is loaded the same way. Closing the window ends the server and what it
@@ -13,9 +14,9 @@
 //   ROBINCODE_SHELL_TEST  the window stays hidden and the sound off (tests);
 //                         ROBINCODE_SHELL_DEBUG_PORT opens DevTools' port
 //   ROBINCODE_HOME        settings and the log (default %LOCALAPPDATA%\RobinCode)
-// An installed copy (the zip from ai.yoonrobin.xyz: version.json in `dir`)
-// also updates itself (update.cjs) and puts its shortcuts on the desktop and
-// the Start menu the first time.
+// An installed copy (version.json in `dir`: the zip from ai.yoonrobin.xyz,
+// or RobinCode-Setup.exe from GitHub) also updates itself (update.cjs) and
+// puts its shortcuts on the desktop and the Start menu the first time.
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, screen, shell } = require("electron");
 const { execFileSync, spawn } = require("node:child_process");
 const { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
@@ -83,7 +84,7 @@ module.exports = function start(dir) {
   // ---- an installed copy: updates and shortcuts ----------------------------------
   let updates = null;
   let updateState = mine ? { version: mine.version, github: !!mine.github } : null;
-  if (mine && !mine.github) {
+  if (mine) {
     const { updater } = require("./update.cjs");
     updates = updater({ mine, home, log, tell: (s) => { updateState = s; win?.webContents.send("robincode:update", s); } });
   }
@@ -152,9 +153,9 @@ module.exports = function start(dir) {
 
   function startServer() {
     log(`\n==== ${new Date().toISOString()} RobinCode.exe\n`);
-    server = spawn("node", [join(dir, "server.mjs"), "--pick", "--no-window", ...extra], {
+    server = spawn(process.execPath, [join(dir, "server.mjs"), "--pick", "--no-window", ...extra], {
       cwd: dir, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"],
-      env: { ...process.env, ROBINCODE_PARENT: String(process.pid) }, // the server ends when this does, even by a crash
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", ROBINCODE_PARENT: String(process.pid) }, // the server ends when this does, even by a crash
     });
     server.on("message", async (message) => {
       if (!mine || message?.type !== "login") return;
@@ -185,8 +186,7 @@ module.exports = function start(dir) {
     server.stderr.on("data", take);
     server.on("error", (e) => {
       if (quitting) return;
-      const missing = e.code === "ENOENT";
-      dialog.showErrorBox("RobinCode", missing ? "Node.js가 없어요. https://nodejs.org 에서 LTS를 설치한 뒤 다시 켜 주세요." : `RobinCode 서버를 켜지 못했어요.\n\n${e.message}`);
+      dialog.showErrorBox("RobinCode", `RobinCode 서버를 켜지 못했어요.\n\n${e.message}`);
       app.quit();
     });
     server.on("exit", (code) => {
@@ -255,6 +255,20 @@ module.exports = function start(dir) {
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   });
 
+  // a setup for another Electron (GitHub): it waits for this RobinCode to
+  // end, installs over it and (`run`) starts the new one
+  let setupStarted = false;
+  function runSetup(run) {
+    const exe = updateState?.setup?.file;
+    if (setupStarted || !exe || !existsSync(exe)) return false;
+    setupStarted = true;
+    try {
+      spawn(exe, ["/update", ...(run ? ["/run"] : [])], { detached: true, stdio: "ignore", windowsHide: false }).unref();
+      log(`[창] 새 버전 ${updateState.setup.version}을 설치해요.\n`);
+      return true;
+    } catch (e) { log(`[창] 설치 파일을 켜지 못했어요: ${e.message}\n`); return false; }
+  }
+
   ipcMain.handle("robincode:update-state", () => updateState);
   ipcMain.handle("robincode:update-check", async (e) => (updates && ours(e.senderFrame?.url || "") ? updates.check() : updateState));
   // "다시 켜기": the new version from the next start, now
@@ -262,7 +276,7 @@ module.exports = function start(dir) {
     if (!ours(e.senderFrame?.url || "")) return false;
     quitting = true;
     stopServer();
-    app.relaunch();
+    if (!runSetup(true)) app.relaunch();
     app.quit();
     return true;
   });
@@ -271,7 +285,7 @@ module.exports = function start(dir) {
     nativeTheme.themeSource = "dark"; // a dark title bar
     if (mine && !TEST) shortcuts();
     // a look for a new version once the window is up, then every 6 hours
-    if (updates && (!TEST || process.env.ROBINCODE_UPDATE_DIST)) {
+    if (updates && (!TEST || process.env.ROBINCODE_UPDATE_DIST || process.env.ROBINCODE_UPDATE_GITHUB)) {
       setTimeout(() => updates.check(), TEST ? 3000 : 20000);
       setInterval(() => updates.check(), 6 * 3600e3).unref?.();
     }
@@ -364,5 +378,5 @@ module.exports = function start(dir) {
     startServer();
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("will-quit", stopServer);
+  app.on("will-quit", () => { stopServer(); runSetup(false); });
 };

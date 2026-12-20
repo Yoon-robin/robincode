@@ -1,20 +1,28 @@
-// Updates for an installed RobinCode (the zip from ai.yoonrobin.xyz; robin
-// 2026-11-09 "자동업데이트기능만들어줘": downloaded on its own, used from the
-// next start). The releases are on the server in /opt/stack/robincode-dist
-// (scripts/release-robincode.mjs puts them there, ai.yoonrobin.xyz offers the
-// full zip from there to robin's account): latest.json says the newest, and
-// robincode-app-<version>.zip is RobinCode without Electron (~40 MB). They come
-// over `ssh contabo`, which RobinCode needs anyway (the model, the GPU), so
-// there is no new key. A new version goes to <home>\versions\<version>, which
-// loader.cjs starts next time; one that needs another Electron is only told
-// (the whole zip has to come from ai.yoonrobin.xyz again).
+// Updates for an installed RobinCode (robin 2026-11-09 "자동업데이트기능만들어줘":
+// downloaded on its own, used from the next start). latest.json says the
+// newest, and robincode-app-<version>.zip is RobinCode without Electron
+// (~40 MB). Where they are:
+//   the server   robin's own copies (the zip from ai.yoonrobin.xyz): over
+//                `ssh contabo` from /opt/stack/robincode-dist, which RobinCode
+//                needs there anyway (the model, the GPU)
+//   GitHub       the copy from GitHub (version.json github): the assets of the
+//                latest release of Yoon-robin/robincode, public, over HTTPS
+// A new version goes to <home>\versions\<version>, which loader.cjs starts
+// next time. One that needs another Electron: from the server it is only told
+// (the whole zip has to come again); from GitHub its RobinCode-Setup.exe is
+// downloaded and run when RobinCode starts again (main.cjs), which installs it
+// over this one.
 const { execFile } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
+const { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
 
 const DIST = process.env.ROBINCODE_UPDATE_DIST || "/opt/stack/robincode-dist"; // another folder: tests
 const SSH = ["-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"];
+// ROBINCODE_UPDATE_GITHUB: another release address (tests)
+const GITHUB = process.env.ROBINCODE_UPDATE_GITHUB || "https://api.github.com/repos/Yoon-robin/robincode/releases/latest";
 
 const run = (cmd, args, timeout) => new Promise((done) => {
   execFile(cmd, args, { windowsHide: true, timeout, maxBuffer: 1e6 }, (err, out, errOut) => done({ ok: !err, out: String(out || ""), err: String(errOut || err?.message || "") }));
@@ -27,11 +35,47 @@ const sha256 = (file) => new Promise((done, fail) => {
 // ".." made <home>\versions\.. = <home> the folder to replace)
 const safe = (v) => /^[0-9A-Za-z][\w.-]{0,79}$/.test(String(v || "")) && !String(v).includes("..");
 
-// mine: { version, build, electron } of the running copy; home: settings
-// folder; log(text); tell(state) for the window. Returns { check, state }.
-function updater({ mine, home, log, tell, host = process.env.ROBINCODE_UPDATE_HOST || "contabo" }) {
+// latest(): latest.json; get(file, to): one file of that release to `to`
+function serverSource(host) {
+  return {
+    async latest() {
+      const r = await run("ssh", [...SSH, host, `cat ${DIST}/latest.json`], 30000);
+      if (!r.ok) throw new Error("서버에 닿지 않아요(ssh contabo)");
+      return JSON.parse(r.out);
+    },
+    async get(file, to) {
+      const got = await run("scp", ["-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", `${host}:${DIST}/${file}`, to], 15 * 60000);
+      if (!got.ok) throw new Error(`새 버전을 받지 못했어요: ${got.err.trim().slice(0, 160)}`);
+    },
+  };
+}
+function githubSource(url = GITHUB) {
+  const headers = { "User-Agent": "RobinCode", Accept: "application/vnd.github+json" };
+  let assets = new Map();
+  const open = async (address, ms) => {
+    const r = await fetch(address, { headers, redirect: "follow", signal: AbortSignal.timeout(ms) });
+    if (!r.ok || !r.body) throw new Error(`GitHub에서 받지 못했어요(${r.status})`);
+    return r;
+  };
+  return {
+    async latest() {
+      const release = await (await open(url, 30000).catch(() => { throw new Error("GitHub에 닿지 않아요"); })).json();
+      assets = new Map((release.assets || []).map((a) => [a.name, a.browser_download_url]));
+      if (!assets.has("latest.json")) throw new Error("GitHub 릴리스에 latest.json이 없어요");
+      return (await open(assets.get("latest.json"), 30000)).json();
+    },
+    async get(file, to) {
+      if (!assets.has(file)) throw new Error(`GitHub 릴리스에 ${file}이 없어요`);
+      await pipeline(Readable.fromWeb((await open(assets.get(file), 15 * 60000)).body), createWriteStream(to));
+    },
+  };
+}
+
+// mine: { version, build, electron, github } of the running copy; home:
+// settings folder; log(text); tell(state) for the window. Returns { check, state }.
+function updater({ mine, home, log, tell, electron = process.versions.electron, source = mine.github ? githubSource() : serverSource(process.env.ROBINCODE_UPDATE_HOST || "contabo") }) {
   const versions = join(home, "versions");
-  let state = { version: mine.version, ready: null, shell: null, checking: false, downloading: null, checkedAt: 0, error: null };
+  let state = { version: mine.version, github: !!mine.github, ready: null, shell: null, setup: null, checking: false, downloading: null, checkedAt: 0, error: null };
   const set = (change) => { state = { ...state, ...change }; tell(state); };
   let busy = false;
 
@@ -40,13 +84,27 @@ function updater({ mine, home, log, tell, host = process.env.ROBINCODE_UPDATE_HO
     busy = true;
     set({ checking: true, error: null });
     try {
-      const r = await run("ssh", [...SSH, host, `cat ${DIST}/latest.json`], 30000);
-      if (!r.ok) throw new Error("서버에 닿지 않아요(ssh contabo)");
-      const latest = JSON.parse(r.out);
+      const latest = await source.latest();
       if (!safe(latest.version) || !safe(latest.app?.file) || !/^[0-9a-f]{64}$/.test(latest.app?.sha256 || "")) throw new Error("latest.json이 이상해요");
-      if (!(Number(latest.build) > Number(mine.build))) { set({ checking: false, checkedAt: Date.now() }); return state; }
-      // another Electron: this exe cannot run it, the whole zip has to come again
-      if (latest.electron && latest.electron !== process.versions.electron) {
+      // up to date: what is left of older downloads and a setup that ran goes
+      if (!(Number(latest.build) > Number(mine.build))) { set({ checking: false, checkedAt: Date.now() }); tidy(mine.version); return state; }
+      // another Electron: this exe cannot run it. From GitHub its setup comes
+      // and runs at the next start; from the server the whole zip has to come again
+      if (latest.electron && latest.electron !== electron) {
+        if (mine.github && safe(latest.setup?.file) && /^[0-9a-f]{64}$/.test(latest.setup?.sha256 || "")) {
+          const exe = join(versions, latest.setup.file);
+          if (!existsSync(exe) || (await sha256(exe)) !== latest.setup.sha256) {
+            mkdirSync(versions, { recursive: true });
+            set({ downloading: latest.version });
+            log(`새 버전 ${latest.version}의 설치 파일을 받는 중이에요.\n`);
+            const part = `${exe}.part`;
+            await source.get(latest.setup.file, part);
+            if ((await sha256(part)) !== latest.setup.sha256) { rmSync(part, { force: true }); throw new Error("받은 파일이 깨졌어요(sha256이 달라요)"); }
+            renameSync(part, exe);
+          }
+          set({ checking: false, downloading: null, checkedAt: Date.now(), setup: { version: latest.version, file: exe } });
+          return state;
+        }
         set({ checking: false, checkedAt: Date.now(), shell: latest.version });
         log(`새 버전 ${latest.version}은 Electron ${latest.electron}이 필요해서 ai.yoonrobin.xyz에서 다시 받아야 해요.\n`);
         return state;
@@ -64,8 +122,7 @@ function updater({ mine, home, log, tell, host = process.env.ROBINCODE_UPDATE_HO
         const tmp = join(versions, `${latest.version}.tmp`);
         rmSync(tmp, { recursive: true, force: true });
         log(`새 버전 ${latest.version}을 받는 중이에요.\n`);
-        const got = await run("scp", ["-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", `${host}:${DIST}/${latest.app.file}`, zip], 15 * 60000);
-        if (!got.ok) throw new Error(`새 버전을 받지 못했어요: ${got.err.trim().slice(0, 160)}`);
+        await source.get(latest.app.file, zip);
         if ((await sha256(zip)) !== latest.app.sha256) { rmSync(zip, { force: true }); throw new Error("받은 파일이 깨졌어요(sha256이 달라요)"); }
         mkdirSync(tmp, { recursive: true });
         // tar.exe (Windows 10+) opens zip files
@@ -115,4 +172,4 @@ function markBad(dir, why) {
   try { writeFileSync(join(dir, "bad"), `${new Date().toISOString()} ${why}\n`); return true; } catch { return false; }
 }
 
-module.exports = { updater, markBad };
+module.exports = { updater, markBad, githubSource };
