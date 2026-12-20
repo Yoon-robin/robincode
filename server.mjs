@@ -1782,10 +1782,16 @@ function titleFor(conv) {
   try { first = conv.session.sessionManager.getBranch().find(isUser)?.message; } catch { /* none */ }
   return first ? titleOf(wordsOf(first.content)) || "그림" : "새 대화";
 }
+// what a conversation waits on: "yes" (a tool to allow), "answer" (only the
+// model's own question), or nothing
+function askingOf(c) {
+  const its = [...asking.values()].filter((a) => a.conv === c);
+  return !its.length ? false : its.some((a) => a.name !== "ask") ? "yes" : "answer";
+}
 // the conversations going on (the list marks them), the one on screen too
 function runningList() {
   return [...convs].filter((c) => running(c) || c.slot || (c !== cur && c.unsent?.length)).map((c) => ({
-    path: c.session.sessionFile, title: titleFor(c), asking: [...asking.values()].some((a) => a.conv === c),
+    path: c.session.sessionFile, title: titleFor(c), asking: askingOf(c),
     waiting: !running(c) && !!c.slot, failed: !running(c) && !c.slot && !!c.unsent?.length, cwd: c.cwd, folder: c.chat ? "" : basename(c.cwd) || c.cwd, chat: !!c.chat,
   }));
 }

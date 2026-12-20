@@ -650,9 +650,9 @@ const Conversation = memo(function Conversation({ state, outbox = [], asking, on
       )}
       {/* for a screen reader: a question waiting, and a turn that ended (the
           region is always there, so a change is read out) */}
-      <p className="sr" role="status">{asking ? `허락을 기다려요: ${ASK_WHAT[asking.name] || asking.name} ${describe(asking.name, asking.args)}${asking.risk ? ` (${asking.risk})` : ""}. 1은 허락, 3은 안 돼요.` : ended ? "답이 끝났어요." : ""}</p>
+      <p className="sr" role="status">{asking?.name === "ask" ? `답을 기다려요: ${describe(asking.name, asking.args)}` : asking ? `허락을 기다려요: ${ASK_WHAT[asking.name] || asking.name} ${describe(asking.name, asking.args)}${asking.risk ? ` (${asking.risk})` : ""}. 1은 허락, 3은 안 돼요.` : ended ? "답이 끝났어요." : ""}</p>
       {away && (asking
-        ? <button type="button" className="to-bottom" onClick={toAsk}><Icon name="down" />허락 요청으로</button>
+        ? <button type="button" className="to-bottom" onClick={toAsk}><Icon name="down" />{asking.name === "ask" ? "물음으로" : "허락 요청으로"}</button>
         : <button type="button" className="to-bottom" onClick={toBottom}><Icon name="down" />아래로</button>)}
     </div>
   );
@@ -687,12 +687,14 @@ function Mark({ text, q }) {
 // (a status chip, docs/brand.md 부품 더: amber asks or waits, red failed)
 function RunMark({ run, here }) {
   if (run.done) return <span className="conv-run conv-done chip-state ok">끝났어요<span className="sr"> · 아직 안 봤어요</span></span>;
-  if (run.asking) return <span className="conv-run conv-ask chip-state warn"><Tag tag="[ ?? ]" />허락을 기다려요</span>;
+  if (run.asking) return <span className="conv-run conv-ask chip-state warn"><Tag tag="[ ?? ]" />{waitWords(run.asking)}</span>;
   if (run.waiting) return <span className="conv-run conv-wait chip-state warn"><Tag tag="[ ·· ]" />자리를 기다려요</span>;
   if (run.failed) return <span className="conv-run conv-fail chip-state bad"><Tag tag="[ !! ]" />보내지 못했어요</span>;
   return <span className="conv-run chip-state run">{here ? <span className="lamp on" aria-hidden="true" /> : <Tag tag="[ .. ]" />}도는 중</span>;
 }
-const runWords = (run) => (run.done ? "끝났어요 · 아직 안 봤어요" : run.asking ? "허락을 기다려요" : run.waiting ? "GPU 자리를 기다려요"
+// the model's own question waits for robin's answer, any other tool for a yes
+const waitWords = (asking) => (asking === "answer" ? "답을 기다려요" : "허락을 기다려요");
+const runWords = (run) => (run.done ? "끝났어요 · 아직 안 봤어요" : run.asking ? waitWords(run.asking) : run.waiting ? "GPU 자리를 기다려요"
   : run.failed ? "보내지 못했어요 · 열면 쓴 말이 돌아와요" : "도는 중");
 // where a conversation works: its folder's name, or none (a plain conversation)
 
@@ -2153,8 +2155,8 @@ export default function App() {
   const waiting = !!asking;
   useEffect(() => {
     const name = state.title ? `${state.title} · RobinCode` : `RobinCode · ${state.info.chat ? "일반 대화" : state.info.folder}`;
-    document.title = waiting ? `허락을 기다려요 · ${name}` : state.busy ? `도는 중 · ${name}` : name;
-  }, [state.title, state.info.folder, state.info.chat, state.busy, waiting]);
+    document.title = waiting ? `${waitWords(asking.name === "ask" ? "answer" : "yes")} · ${name}` : state.busy ? `도는 중 · ${name}` : name;
+  }, [state.title, state.info.folder, state.info.chat, state.busy, waiting, asking?.name]);
   // the drawer means nothing on a wide window
   useEffect(() => {
     const query = window.matchMedia(NARROW);
@@ -2440,8 +2442,8 @@ export default function App() {
     for (const path of now) {
       if (askedBefore.current.has(path)) continue;
       const r = state.running.find((x) => x.path === path);
-      say(`"${r.title}" 대화가 허락을 기다려요.`, { label: "열기", run: () => open(path) });
-      tell("허락을 기다려요", r.title);
+      say(`"${r.title}" 대화가 ${waitWords(r.asking)}.`, { label: "열기", run: () => open(path) });
+      tell(waitWords(r.asking), r.title);
     }
     askedBefore.current = now;
   }, [state.running]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2458,7 +2460,8 @@ export default function App() {
     seen.current = { waiting, busy: state.busy };
     const where = state.title || state.info.folder;
     if (waiting && !was.waiting && asking) {
-      tell("허락을 기다려요", `${where}\n${asking.name} ${describe(asking.name, asking.args)}`.trim());
+      if (asking.name === "ask") tell(waitWords("answer"), `${where}\n${describe(asking.name, asking.args)}`.trim());
+      else tell(waitWords("yes"), `${where}\n${asking.name} ${describe(asking.name, asking.args)}`.trim());
     } else if (was.busy && !state.busy) {
       const last = state.items[state.items.length - 1];
       const answer = [...state.items].reverse().find((x) => x.kind === "assistant");

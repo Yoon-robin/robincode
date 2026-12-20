@@ -48,7 +48,7 @@ const TAGS = {
   "[FAIL]": ["fail", "실패", "close"],
   "[SKIP]": ["skip", "건너뜀", "minus"],
   "[ .. ]": ["run", "진행 중", null],
-  "[ ?? ]": ["ask", "허락을 기다려요", "ask"],
+  "[ ?? ]": ["ask", "물어요", "ask"],
   "[ ·· ]": ["wait", "기다려요", "clock"],
   "[ !! ]": ["warn", "주의", "alert"],
   "[ -- ]": ["none", "없음", "minus"],

@@ -68,8 +68,8 @@ await page.waitForSelector("[aria-label='메시지']", { timeout: 30000 });
 await page.waitForTimeout(1000);
 const box = page.getByLabel("메시지");
 // the taskbar title says a turn is running or waiting (brand V3: words, no [ .. ])
-const idle = (t = 30000) => page.waitForFunction(() => !/^(도는 중|허락을 기다려요) · /.test(document.title), null, { timeout: t });
-const asks = (t = 20000) => page.waitForFunction(() => document.title.startsWith("허락을 기다려요 · "), null, { timeout: t });
+const idle = (t = 30000) => page.waitForFunction(() => !/^(도는 중|허락을 기다려요|답을 기다려요) · /.test(document.title), null, { timeout: t });
+const asks = (t = 20000) => page.waitForFunction(() => /^(허락을|답을) 기다려요 · /.test(document.title), null, { timeout: t });
 const say = async (text, key = "Enter") => { await box.click(); await box.fill(text); await box.press(key); };
 const modeText = () => page.locator(".composer-foot .mode").first().innerText();
 await page.locator(".side").getByRole("button", { name: "새 대화" }).first().click();
@@ -151,7 +151,7 @@ ok((await modeText()).includes("계획만"), `빠르게 네 번: ${await modeTex
 
 // ---- plan mode, then go
 await say("README 고쳐 줘");
-await page.waitForFunction(() => /^(도는 중|허락을 기다려요) · /.test(document.title), null, { timeout: 5000 }).catch(() => {});
+await page.waitForFunction(() => /^(도는 중|허락을 기다려요|답을 기다려요) · /.test(document.title), null, { timeout: 5000 }).catch(() => {});
 await idle();
 await page.waitForTimeout(300);
 const planText = await page.locator(".msg-ai").last().innerText();
@@ -353,7 +353,7 @@ ok(before > 0 && (await page.locator(".msg-user").count()) === 0, "/new 새 대�
 
 // ---- a turn that ends while robin is in another conversation is marked; a pin stays on top
 await say("할 일 해 줘");
-await page.waitForFunction(() => /^(도는 중|허락을 기다려요) · /.test(document.title), null, { timeout: 5000 }).catch(() => {});
+await page.waitForFunction(() => /^(도는 중|허락을 기다려요|답을 기다려요) · /.test(document.title), null, { timeout: 5000 }).catch(() => {});
 await page.waitForTimeout(800);
 const other = page.locator(".conv-open").filter({ hasNotText: "할 일 해 줘" }).first();
 const otherTitle = (await other.locator(".conv-title").innerText()).trim();
@@ -375,7 +375,7 @@ await page.locator(".side").getByRole("button", { name: "새 대화" }).first().
 await page.waitForTimeout(1000);
 // says yes to every question until the turn is over (a write asks; the test's round asks again)
 const through = async (t = 90000) => {
-  await page.waitForFunction(() => /^(도는 중|허락을 기다려요) · /.test(document.title), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => /^(도는 중|허락을 기다려요|답을 기다려요) · /.test(document.title), null, { timeout: 8000 }).catch(() => {});
   for (let i = 0; i < 8; i++) {
     const now = await Promise.race([asks(t).then(() => "ask", () => "late"), idle(t).then(() => "idle", () => "late")]);
     if (now !== "ask") return now;
@@ -548,7 +548,8 @@ ok((await call("/api/checks", { test: "" })).data.test === "", "시험 명령 �
   await box.click();
   await page.keyboard.press("4");                 // no fourth choice: nothing happens
   await page.waitForTimeout(300);
-  ok((await page.title()).startsWith("허락을 기다려요"), "없는 번호는 답이 아님");
+  ok((await page.title()).startsWith("답을 기다려요 · "), `없는 번호는 답이 아님, 창 제목은 허락이 아니라 답 (${await page.title()})`);
+  ok((await page.locator(".conv-ask").first().innerText().catch(() => "")).includes("답을 기다려요"), "목록 줄도 답을 기다려요");
   await page.keyboard.press("2");
   await idle();
   ok(/받은 답: robin의 답: 꼼꼼하게/.test(await page.locator(".msgs").innerText()), "2를 누르면 둘째 선택지가 모델에 감");
