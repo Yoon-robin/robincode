@@ -2496,12 +2496,14 @@ const server = createServer(async (req, res) => {
   try { url = new URL(req.url, `http://127.0.0.1:${port}`); } catch { res.writeHead(400); res.end(); return; }
   const file = req.method === "GET" && !url.pathname.startsWith("/api/") ? staticFile(url.pathname) : null;
   if (file) {
-    try {
-      res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream", "cache-control": "no-store",
-        "content-security-policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
-        "referrer-policy": "no-referrer" });
-      res.end(readFileSync(file));
-    } catch { res.writeHead(404); res.end(); }
+    // read before the header: a fixed file missing from an installed copy (the
+    // icon, a font) sent 200 and then a second header, which ended the server
+    let body;
+    try { body = readFileSync(file); } catch { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream", "cache-control": "no-store",
+      "content-security-policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+      "referrer-policy": "no-referrer" });
+    res.end(body);
     return;
   }
   if (url.pathname.startsWith("/picker/api/")) {
