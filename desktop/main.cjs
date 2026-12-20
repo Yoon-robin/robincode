@@ -273,6 +273,12 @@ module.exports = function start(dir) {
   }
 
   ipcMain.on("robincode:going", (e, n) => { if (ours(e.senderFrame?.url || "")) going = Math.max(0, Math.floor(Number(n)) || 0); });
+  // till the window comes to the front (Windows stops it then; the focus handler too)
+  ipcMain.on("robincode:attention", (e) => {
+    if (!win || win.isFocused() || !ours(e.senderFrame?.url || "")) return;
+    win.flashFrame(true);
+    log("[창] 작업 표시줄 단추를 깜빡여요\n");
+  });
   ipcMain.handle("robincode:update-state", () => updateState);
   ipcMain.handle("robincode:update-check", async (e) => (updates && ours(e.senderFrame?.url || "") ? updates.check() : updateState));
   // "다시 켜기": the new version from the next start, now
@@ -375,6 +381,7 @@ module.exports = function start(dir) {
     // Windows shutting down or signing out: no question in its way
     for (const end of ["query-session-end", "session-end"]) win.on(end, () => { quitting = true; });
     win.webContents.on("did-navigate", () => { going = 0; });
+    win.on("focus", () => win?.flashFrame(false));
     // the page says the window size itself on a small screen (fit.js); keep it here
     win.on("close", (e) => {
       if (going > 0 && !quitting) {

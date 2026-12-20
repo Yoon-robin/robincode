@@ -2421,11 +2421,17 @@ export default function App() {
     const n = items.length;
     say(`${why ? `${why} ` : ""}${n > 1 ? `보내지 않은 말 ${n}개를 입력 칸에 돌려놨어요.` : "보내지 않은 말을 입력 칸에 돌려놨어요."}`);
   };
+  // robin looks at another window: RobinCode.exe flashes its taskbar button
+  // (till the window is in front), and a Windows notification if turned on
+  const tell = (title, body) => {
+    if (!document.hasFocus()) window.robincodeShell?.attention?.();
+    if (notify === "on") ping(title, body);
+  };
   onBg.current = (e) => {
     const how = e.why ? (/도구를 \d+번 써서/.test(e.why) ? "너무 길어져서 멈췄어요" : "되풀이에 빠져서 멈췄어요")
       : e.aborted ? "멈췄어요" : e.failed ? "막혔어요" : "끝났어요";
     say(`"${e.title}" 대화가 ${how}.`, { label: "열기", run: () => open(e.path) });
-    if (notify === "on" && !e.aborted) ping(e.failed ? "막혔어요" : "끝났어요", `${e.title}\n${e.said || ""}`.trim());
+    if (!e.aborted) tell(e.failed ? "막혔어요" : "끝났어요", `${e.title}\n${e.said || ""}`.trim());
   };
   // one robin left asks for a yes (it waits until robin opens it)
   const askedBefore = useRef(new Set());
@@ -2435,7 +2441,7 @@ export default function App() {
       if (askedBefore.current.has(path)) continue;
       const r = state.running.find((x) => x.path === path);
       say(`"${r.title}" 대화가 허락을 기다려요.`, { label: "열기", run: () => open(path) });
-      if (notify === "on") ping("허락을 기다려요", r.title);
+      tell("허락을 기다려요", r.title);
     }
     askedBefore.current = now;
   }, [state.running]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2450,15 +2456,14 @@ export default function App() {
   useEffect(() => {
     const was = seen.current;
     seen.current = { waiting, busy: state.busy };
-    if (notify !== "on") return;
     const where = state.title || state.info.folder;
     if (waiting && !was.waiting && asking) {
-      ping("허락을 기다려요", `${where}\n${asking.name} ${describe(asking.name, asking.args)}`.trim());
+      tell("허락을 기다려요", `${where}\n${asking.name} ${describe(asking.name, asking.args)}`.trim());
     } else if (was.busy && !state.busy) {
       const last = state.items[state.items.length - 1];
       const answer = [...state.items].reverse().find((x) => x.kind === "assistant");
       if (last?.kind === "line" && last.tone === "skip") return; // robin stopped it, here
-      ping(last?.kind === "line" && last.tone === "fail" ? "막혔어요" : "끝났어요",
+      tell(last?.kind === "line" && last.tone === "fail" ? "막혔어요" : "끝났어요",
         `${where}\n${last?.kind === "line" ? last.text : firstWords(answer?.text)}`.trim());
     }
   }, [waiting, state.busy]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2546,9 +2551,9 @@ export default function App() {
   const warned = useRef(false);
   useEffect(() => {
     if (soon == null) { warned.current = false; return; }
-    if (warned.current || notify !== "on") return;
+    if (warned.current) return;
     warned.current = true;
-    ping("GPU가 곧 꺼져요", `${state.gpu.idle}분째 안 써서 약 ${soon}분 뒤 서버가 꺼요. 계속 쓰려면 RobinCode에서 "계속 켜 두기"를 눌러 주세요.`);
+    tell("GPU가 곧 꺼져요", `${state.gpu.idle}분째 안 써서 약 ${soon}분 뒤 서버가 꺼요. 계속 쓰려면 RobinCode에서 "계속 켜 두기"를 눌러 주세요.`);
   }, [soon, notify]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // for the memo'd conversation and list: the same functions while robin types

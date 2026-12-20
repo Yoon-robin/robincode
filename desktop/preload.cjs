@@ -22,4 +22,6 @@ contextBridge.exposeInMainWorld("robincodeShell", {
   relaunch: () => ipcRenderer.invoke("robincode:relaunch"),
   // how many conversations are going: closing the window asks first when some are
   setGoing: (n) => ipcRenderer.send("robincode:going", n),
+  // a question waiting or an answer done while robin is in another window: the taskbar button flashes
+  attention: () => ipcRenderer.send("robincode:attention"),
 });
