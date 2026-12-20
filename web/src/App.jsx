@@ -2601,7 +2601,9 @@ export default function App() {
       e.preventDefault();
       dragDepth.current = 0;
       setDrag(false);
-      attachRef.current?.(e.dataTransfer.files);
+      // which are folders (they go in as "src/", as from the @ list); only the drop itself can tell
+      const folders = [...e.dataTransfer.items].filter((it) => it.kind === "file").map((it) => !!it.webkitGetAsEntry?.()?.isDirectory);
+      attachRef.current?.(e.dataTransfer.files, folders);
     },
   };
   // the settings page, also under a sheet opened from it
@@ -2678,7 +2680,7 @@ export default function App() {
         {gpuOpen &&<GpuPanel gpu={state.gpu} job={state.gpuJob} account={state.account} onKeep={keepGpu} keeping={keeping} onClose={() => { setGpuOpen(false); if (panel !== "settings") focusBox(); }} />}
         {drag && (
           <div className="drop" aria-hidden="true">
-            <p><Icon name="image" />여기에 놓으면 그림을 붙여요 <span className="drop-note">{PICTURE_TYPES.map((t) => t.slice(6).toUpperCase()).join("·")} · 4장까지</span></p>
+            <p><Icon name="image" />{window.robincodeShell?.pathOf ? "그림은 붙이고 다른 파일은 경로를 넣어요" : "여기에 놓으면 그림을 붙여요"} <span className="drop-note">{PICTURE_TYPES.map((t) => t.slice(6).toUpperCase()).join("·")} · 4장까지</span></p>
           </div>
         )}
       </main>

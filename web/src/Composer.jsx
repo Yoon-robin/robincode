@@ -51,6 +51,17 @@ function mentionAt(text, caret) {
   return { start: caret - m[2].length - 1, end, q: m[2] };
 }
 
+// a path dropped on the window as the box writes it: inside the folder the
+// @ list's way (@src/a.js), else whole; quoted when it has a space, which
+// would end an @word
+function pathWord(path, cwd, folder = false) {
+  const base = (cwd || "").replace(/[\\/]+$/, "");
+  const inside = base && path.toLowerCase().startsWith(base.toLowerCase()) && /[\\/]/.test(path[base.length] || "");
+  const word = (inside ? path.slice(base.length + 1).replace(/\\/g, "/") : path) + (folder ? (inside ? "/" : "\\") : "");
+  if (/\s/.test(word)) return `"${word}"`;
+  return inside ? `@${word}` : word;
+}
+
 // the part of a path that matched, in bold
 function Hit({ text, q }) {
   const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
@@ -142,9 +153,28 @@ export function Composer({ state, convKey, meter, notice, box, draft, setDraft, 
   }, [box, fit]);
 
   // ---- pictures
-  const addFiles = useCallback(async (list) => {
+  const cwd = state.info.chat ? "" : state.info.cwd || "";
+  const putPaths = useCallback((paths) => {
+    const el = box.current;
+    if (!el) return;
+    const words = paths.map((p) => pathWord(p.path, cwd, p.folder)).join(" ");
+    const at = el.selectionStart ?? el.value.length, end = el.selectionEnd ?? at;
+    const before = el.value.slice(0, at), after = el.value.slice(end);
+    const put = `${before && !/\s$/.test(before) ? " " : ""}${words}${/^\s/.test(after) ? "" : " "}`;
+    setDraft(before + put + after);
+    const caret = before.length + put.length;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caret, caret); });
+  }, [cwd, box, setDraft]);
+  const addFiles = useCallback(async (list, folders = []) => {
     const wanted = [...list].filter((f) => PICTURE_TYPES.includes(f.type));
-    if (!wanted.length) { if (list.length) onError("PNG·JPEG·WebP·GIF 그림만 붙일 수 있어요."); return; }
+    // other files from Explorer: their paths, as if picked from the @ list
+    const paths = [];
+    [...list].forEach((f, k) => {
+      const path = PICTURE_TYPES.includes(f.type) ? "" : window.robincodeShell?.pathOf?.(f);
+      if (path) paths.push({ path, folder: !!folders[k] });
+    });
+    if (paths.length) putPaths(paths);
+    if (!wanted.length) { if (list.length && !paths.length) onError("PNG·JPEG·WebP·GIF 그림만 붙일 수 있어요."); return; }
     const room = MAX_PICTURES - pictures.length;
     if (room <= 0) { onError(`그림은 ${MAX_PICTURES}장까지 붙일 수 있어요.`); return; }
     if (wanted.length > room) onError(`그림은 ${MAX_PICTURES}장까지라 ${room}장만 붙였어요.`);
@@ -155,7 +185,7 @@ export function Composer({ state, convKey, meter, notice, box, draft, setDraft, 
       try { read.push(await readPicture(f)); } catch (e) { onError(e.message); }
     }
     if (giveTo(key, read)) box.current?.focus();
-  }, [pictures.length, onError, box]);
+  }, [pictures.length, onError, box, putPaths]);
   useEffect(() => { attachRef.current = addFiles; }, [attachRef, addFiles]);
   // pictures put back in the box (a message taken back to change)
   useEffect(() => {

@@ -101,6 +101,30 @@ await box.fill("/comp"); await page.waitForTimeout(100); await box.press("Tab");
 ok((await box.inputValue()) === "/compact ", `Tab은 채우기: "${await box.inputValue()}"`);
 await box.fill("");
 
+// ---- files dropped from Explorer: their paths go in the box (pictures stay pictures)
+await page.evaluate((w) => { window.robincodeShell = { pathOf: (f) => ({ "a.js": `${w}${w.includes("\\") ? "\\" : "/"}src${w.includes("\\") ? "\\" : "/"}a.js`, "far.txt": "D:\\with space\\far.txt", src: `${w}${w.includes("\\") ? "\\" : "/"}src` })[f.name] || "" }; }, work);
+const dropOn = async (names, folders = []) => {
+  const dt = await page.evaluateHandle(([n, d]) => {
+    const t = new DataTransfer();
+    n.forEach((x) => t.items.add(new File(["x"], x)));
+    // a folder's entry says so (a made-up File cannot be one)
+    const items = [...t.items];
+    Object.defineProperty(t, "items", { value: items.map((it, k) => ({ kind: "file", webkitGetAsEntry: () => ({ isDirectory: !!d[k] }), getAsFile: () => it.getAsFile() })) });
+    return t;
+  }, [names, folders]);
+  await page.locator("main.main").dispatchEvent("dragenter", { dataTransfer: dt });
+  const hint = await page.locator(".drop").innerText().catch(() => "");
+  await page.locator("main.main").dispatchEvent("drop", { dataTransfer: dt });
+  await page.waitForTimeout(200);
+  return hint;
+};
+await box.fill("이거 봐 줘");
+const dropHint = await dropOn(["a.js", "far.txt", "src"], [false, false, true]);
+ok(dropHint.includes("경로를 넣어요"), `놓기 안내: ${dropHint.split("\n")[0]}`);
+ok((await box.inputValue()) === '이거 봐 줘 @src/a.js "D:\\with space\\far.txt" @src/ ', `놓은 파일은 경로로: ${await box.inputValue()}`);
+await page.evaluate(() => { delete window.robincodeShell; });
+await box.fill("");
+
 // ---- /memory
 await say("/memory 커밋 메시지는 한국어로");
 await page.waitForTimeout(1200);
