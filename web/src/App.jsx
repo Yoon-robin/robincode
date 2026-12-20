@@ -16,7 +16,7 @@ import { BUILTIN, FOLDER_ONLY, INIT_PROMPT } from "./commands.js";
 const SUGGESTIONS = ["이 폴더 구조 설명해 줘", "package.json 읽어 줘", "README 고쳐 줘"];
 // a plain conversation's (no folder: talking, writing, thinking together)
 const CHAT_SUGGESTIONS = ["RobinCode로 뭘 할 수 있어?", "오늘 할 일 정리하는 거 도와줘", "아이디어 같이 생각해 줘"];
-const GPU_NAMES = { on: "켜짐", starting: "켜는 중", stopped: "멈춤", off: "꺼짐", unreachable: "확인 못 함", unknown: "확인 중" };
+const GPU_NAMES = { on: "켜짐", starting: "켜는 중", stopped: "멈춤", off: "꺼짐", unreachable: "확인 못 함", unknown: "확인 중", login: "로그인 필요" };
 const NARROW = "(max-width: 860px)";
 const isNarrow = () => window.matchMedia(NARROW).matches;
 
@@ -30,7 +30,7 @@ function shortPath(path) {
 // autooff), when that is 3 or fewer; null otherwise
 const offSoon = (gpu) => (gpu?.state === "on" && gpu.idle != null && gpu.idleLimit && gpu.idleLimit - gpu.idle <= 3
   ? Math.max(0, gpu.idleLimit - gpu.idle) : null);
-const lampOf = (state) => (state === "on" ? "on" : state === "starting" ? "warn" : state === "unknown" ? "idle" : "bad");
+const lampOf = (state) => (state === "on" ? "on" : state === "starting" ? "warn" : state === "unknown" || state === "login" ? "idle" : "bad");
 // the GPU's state as a status chip: amber while it turns on (or is the fake
 // one), red only when the server cannot be asked, green when it is on (a good
 // state is said in green, as neverlose.cc's badges say it); off is not an error
@@ -122,7 +122,7 @@ function HeadGpu({ gpu, fake, gpuFake, job, onOpen }) {
   const prog = progressOf(gpu, job);
   const state = prog ? "starting" : gpu.state || "unknown"; // a rent says "켜는 중" before Vast does
   const lamp = fake && !gpuFake ? "test" : lampOf(state);
-  const can = (!fake || gpuFake) && state !== "unknown" && state !== "unreachable";
+  const can = (!fake || gpuFake) && state !== "unknown" && state !== "unreachable" && state !== "login";
   const short = gpu.hours != null && gpu.hours <= 1;
   const dl = prog && downloadOf(prog.p);
   const words = `${GPU_NAMES[state] || state}${prog ? ` · ${prog.p.name}${dl != null ? ` ${Math.round(dl * 100)}%` : ""}` : ""}`;
@@ -1027,7 +1027,7 @@ function Settings({ state, notify, shellU, onNotify, onMode, onThink, onGpu, onP
   const chat = !!info.chat;
   const prog = progressOf(gpu, state.gpuJob);
   const gState = prog ? "starting" : gpu.state || "unknown";
-  const can = (!state.fake || state.gpuFake) && gState !== "unknown" && gState !== "unreachable";
+  const can = (!state.fake || state.gpuFake) && gState !== "unknown" && gState !== "unreachable" && gState !== "login";
   // the state as a status chip (its lamp's tone), the rate after it
   const gLamp = state.fake && !state.gpuFake ? "test" : lampOf(gState);
   const gpuWords = <><span className={`chip-state${chipTone(gState, gLamp)}`}><span className={`lamp ${gLamp}`} aria-hidden="true" />{GPU_NAMES[gState] || gState}{prog ? ` · ${prog.p.name}` : ""}</span>{gState === "on" && gpu.rate ? ` · 시간당 $${gpu.rate}` : ""}</>;
@@ -1068,7 +1068,7 @@ function Settings({ state, notify, shellU, onNotify, onMode, onThink, onGpu, onP
           <h2 className="set-head">모델</h2>
           <div className="set-card">
             <SetRow name="모델"><span className="set-value val mono">{info.model}</span></SetRow>
-            {state.account ? <SetRow name="GPU"><span className="set-value">RobinAI</span></SetRow> : can ? <SubRow name="GPU" value={gpuWords} onClick={onGpu} title="GPU를 켜고 끄는 창을 열어요. 빌릴 자리는 거기서 골라요." />
+            {can ? <SubRow name="GPU" value={gpuWords} onClick={onGpu} title="GPU를 켜고 끄는 창을 열어요. 빌릴 자리는 거기서 골라요." />
               : <SetRow name="GPU"><span className="set-value">{gpuWords}</span></SetRow>}
             {gpu.credit != null && (
               <SetRow name="크레딧"><span className={`set-value${gpu.hours != null && gpu.hours <= 1 ? " warn" : gpu.left ? "" : " val"}`}>${gpu.credit}{gpu.left ? ` · ${gpu.left}` : ""}</span></SetRow>
@@ -1257,7 +1257,7 @@ function JobLog({ job, prog, rented }) {
     </div>
   );
 }
-function GpuPanel({ gpu, job, onKeep, keeping, onClose }) {
+function GpuPanel({ gpu, job, account, onKeep, keeping, onClose }) {
   const prog = progressOf(gpu, job);
   const state = prog ? "starting" : gpu.state || "unknown"; // a rent says "켜는 중" before Vast does
   const running = !!job?.running;
@@ -1415,7 +1415,7 @@ function GpuPanel({ gpu, job, onKeep, keeping, onClose }) {
           {confirm && <div className="gpu-confirm">{confirm}</div>}
 
           {!running && (state === "unreachable" || state === "unknown") && (
-            <p className="gpu-note">{state === "unknown" ? "GPU 상태를 확인하는 중이에요." : "서버에서 GPU 상태를 읽지 못했어요(ssh contabo). 잠시 뒤 다시 열어 보세요."}</p>
+            <p className="gpu-note">{state === "unknown" ? "GPU 상태를 확인하는 중이에요." : `서버에서 GPU 상태를 읽지 못했어요(${account ? "RobinAI" : "ssh contabo"}). 잠시 뒤 다시 열어 보세요.`}</p>
           )}
           {err && <p className="gpu-warn" role="alert">{err}</p>}
         </div>
@@ -2628,8 +2628,8 @@ export default function App() {
             </button>
           )}
           <span className="head-gap" />
-          {state.account ? <AccountButton expires={state.gpu.expires} onError={fail} />
-            : <HeadGpu gpu={state.gpu} fake={state.fake} gpuFake={state.gpuFake} job={state.gpuJob} onOpen={() => setGpuOpen(true)} />}
+          {state.account && <AccountButton expires={state.access} onError={fail} />}
+          <HeadGpu gpu={state.gpu} fake={state.fake} gpuFake={state.gpuFake} job={state.gpuJob} onOpen={() => setGpuOpen(true)} />
           {settingsOn
             ? <button type="button" className="head-btn head-icon" aria-label="설정 닫기" title="설정 닫기 (Esc)" onClick={on.closeSettings}><Icon name="close" /></button>
             : <button type="button" className="head-btn head-icon" aria-label="이 대화에서 찾기" title="이 대화에서 찾기 (Ctrl+F)" onClick={on.find}><Icon name="search" /></button>}
@@ -2658,7 +2658,7 @@ export default function App() {
         {panel === "checks" && <ChecksPanel name={folderName} onClose={on.closePanel} onError={on.say} />}
         {panel === "version" && <VersionPanel version={state.version} shellU={shellU} running={state.running} onClose={on.closePanel} onError={on.say} />}
         {panel === "changes" && <ChangesPanel busy={state.busy} conv={state.sessionFile || null} name={state.title || undefined} onClose={on.closePanel} onError={on.say} onNotes={on.notes} />}
-        {gpuOpen &&<GpuPanel gpu={state.gpu} job={state.gpuJob} onKeep={keepGpu} keeping={keeping} onClose={() => { setGpuOpen(false); if (panel !== "settings") focusBox(); }} />}
+        {gpuOpen &&<GpuPanel gpu={state.gpu} job={state.gpuJob} account={state.account} onKeep={keepGpu} keeping={keeping} onClose={() => { setGpuOpen(false); if (panel !== "settings") focusBox(); }} />}
         {drag && (
           <div className="drop" aria-hidden="true">
             <p><Icon name="image" />여기에 놓으면 그림을 붙여요 <span className="drop-note">{PICTURE_TYPES.map((t) => t.slice(6).toUpperCase()).join("·")} · 4장까지</span></p>

@@ -8,7 +8,7 @@ robin이 쓰는 코딩 에이전트 앱이에요. [Pi](https://www.npmjs.com/pac
 
 [GitHub Releases](https://github.com/Yoon-robin/robincode/releases/latest)에서 Windows x64 ZIP을 받아 전체를 풀고 `RobinCode/RobinCode.exe`를 실행해요. Node.js 22.13 이상이 필요해요. 폴더는 로그인 전에 열 수 있어요. 위쪽 **Robin 로그인**을 누르거나 첫 메시지를 보내면 Robin 계정 창이 열려요.
 
-모델은 허용된 계정만 GPU가 켜져 있을 때 쓸 수 있어요. GitHub 설치본은 SSH 설정 없이 동작하고 GPU를 대여하거나 종료할 수 없어요. 연결은 최대 1시간 유지돼요. 공용 PC에서는 계정에 로그인하지 마세요. 대화와 작업 기록은 PC에 남아요. 새 버전은 GitHub에서 다시 받아요.
+모델은 허용된 계정만 GPU가 켜져 있을 때 쓸 수 있어요. GitHub 설치본은 SSH 설정 없이 동작해요. 로그인하면 위쪽 GPU 단추로 GPU를 켜고 끌 수 있어요(빌리는 요금은 고르기 전에 보여요). 연결은 최대 1시간 유지돼요. 공용 PC에서는 계정에 로그인하지 마세요. 대화와 작업 기록은 PC에 남아요. 새 버전은 GitHub에서 다시 받아요.
 
 ## 무엇을 하나
 

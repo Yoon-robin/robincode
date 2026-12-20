@@ -27,6 +27,7 @@ import { createHash, randomBytes } from "node:crypto";
 // Korean in it (2026-11-09); fs.promises.rm and unlinkSync are fine
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -238,8 +239,17 @@ async function keepTunnel() {
 }
 
 // Only the scoped grant crosses Electron IPC. Folder selection needs no model.
+// ROBINCODE_AI: another RobinAI (tests)
+const AI_ORIGIN = process.env.ROBINCODE_AI || "https://ai.yoonrobin.xyz";
 let accessUntil = 0;
+let accessToken = "";
 let signingIn;
+const hasAccess = () => accessUntil > Date.now() + 5000;
+function forgetAccess() {
+  accessUntil = 0;
+  accessToken = "";
+  broadcast({ t: "access", expires: 0 });
+}
 function signIn() {
   if (signingIn) return signingIn;
   if (!process.connected) return Promise.resolve({ message: "RobinCode.exe에서 Robin 계정으로 로그인해 주세요." });
@@ -248,22 +258,29 @@ function signIn() {
     process.send({ type: "login" });
   }).then(async (grant) => {
     if (!grant?.token || !(grant.expires > Date.now())) return { message: grant?.error || "로그인을 취소했어요." };
-    await runtime.setRuntimeApiKey("robinai", grant.token);
+    await runtime?.setRuntimeApiKey("robinai", grant.token);
+    accessToken = grant.token;
     accessUntil = grant.expires;
-    broadcast({ t: "gpu", gpu: { state: "account", expires: accessUntil }, fake: false });
+    broadcast({ t: "access", expires: accessUntil });
+    refreshGpu();
     return null;
   }).finally(() => { signingIn = null; });
   return signingIn;
 }
+const NO_SERVER = ACCOUNT ? "RobinAI에 닿지 않아요. 인터넷 연결을 봐 주세요." : "서버(ssh contabo)에 닿지 않아요. 인터넷 연결을 봐 주세요.";
 async function modelProblem() {
-  if (ACCOUNT) return accessUntil > Date.now() + 5000 ? null : signIn();
-  if (FAKE || await health(modelPort)) return null;
-  if (!(await refreshGpu())) return { message: "서버(ssh contabo)에 닿지 않아요. 인터넷 연결을 봐 주세요." };
+  if (ACCOUNT) {
+    const problem = hasAccess() ? null : await signIn();
+    // the state is read every minute: a GPU said on is asked by the answer itself
+    if (problem || gpu.state === "on") return problem;
+  } else if (FAKE || await health(modelPort)) return null;
+  if (!(await refreshGpu())) return { message: NO_SERVER };
   const s = gpu.state;
   if (s === "off") return { gpuOff: true, message: "GPU가 꺼져 있어요. 켜고 나서 보내 주세요." };
   if (s === "starting") return { gpuOff: true, message: "GPU를 켜는 중이에요. 준비되면 보내 주세요." };
   if (s === "stopped") return { gpuOff: true, message: "GPU가 멈춰 있어요(크레딧이 떨어졌을 수 있어요)." };
-  if (s === "unreachable") return { message: "서버(ssh contabo)에 닿지 않아요. 인터넷 연결을 봐 주세요." };
+  if (s === "unreachable") return { message: NO_SERVER };
+  if (ACCOUNT) return null;
   keepTunnel();
   return { message: "모델 서버에 닿지 않아요. 연결을 다시 여는 중이니 10초 뒤 다시 보내 주세요." };
 }
@@ -275,6 +292,7 @@ const FAKE_GPU = process.env.ROBINCODE_FAKE_GPU;
 // every: seconds between the "진행:" lines of a rent or start (robinai-gpu's
 // ROBINAI_EVERY; the window shows them as they come)
 function gpuProcess(command, { every } = {}) {
+  if (ACCOUNT) return gpuRequest(command.replace(/^follow /, ""));
   if (FAKE_GPU) {
     return spawn(process.execPath, [join(here, "fake-gpu.mjs"), ...command.split(" ")],
       { windowsHide: true, env: every ? { ...process.env, ROBINAI_EVERY: String(every) } : process.env });
@@ -284,6 +302,52 @@ function gpuProcess(command, { every } = {}) {
   // 45 s, not hours, so a rent's window does not say "빌리는 중…" forever
   return spawn("ssh", ["-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
     "contabo", `${every ? `ROBINAI_EVERY=${every} ` : ""}robinai-gpu ${command}`], { windowsHide: true });
+}
+
+// The GitHub copy has no ssh: RobinAI hands the same robinai-gpu commands to
+// the server (server/ai.mjs /api/robincode/gpu, ops/robinai-gpu-web.py) and is
+// asked for the answer until it is done. Shaped like the ssh's child process
+// (stdout lines, "close" with the code), so everything after reads it the same;
+// a rent or start's "진행:" lines come as the server writes them (every 10 s).
+function gpuRequest(command) {
+  const p = new EventEmitter();
+  p.stdout = new EventEmitter();
+  p.stderr = new EventEmitter();
+  let over = false;
+  const end = (code, words) => {
+    if (over) return;
+    over = true;
+    if (words) p.stdout.emit("data", Buffer.from(words + "\n"));
+    p.emit("close", code);
+  };
+  p.kill = () => end(null);
+  const call = async (path, body) => {
+    const r = await fetch(AI_ORIGIN + path, {
+      method: body ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(15000),
+      headers: { Authorization: "Bearer " + accessToken, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (r.status === 401) { forgetAccess(); throw new Error("Robin 계정으로 다시 로그인해 주세요."); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `RobinAI가 GPU 요청을 받지 못했어요(${r.status}).`);
+    return data;
+  };
+  (async () => {
+    if (!hasAccess()) return end(1, "Robin 계정으로 로그인해 주세요.");
+    const { id } = await call("/api/robincode/gpu", { command });
+    let shown = "";
+    while (!over) {
+      await new Promise((r) => setTimeout(r, 1000));
+      if (over) return;
+      const a = await call(`/api/robincode/gpu/${id}`);
+      // the server keeps the last 20000 characters: what is new is past what was shown
+      const fresh = a.out.startsWith(shown) ? a.out.slice(shown.length) : a.out;
+      shown = a.out;
+      if (fresh) p.stdout.emit("data", Buffer.from(fresh));
+      if (a.done) return end(a.code);
+    }
+  })().catch((e) => end(1, e.name === "TimeoutError" ? NO_SERVER : e.message));
+  return p;
 }
 
 // robinai-gpu's progress while a rent or start waits, one line whose parts are
@@ -351,6 +415,11 @@ let gpuAsked = 0;
 let gpuTaken = 0;
 let gpuMisses = 0;
 async function refreshGpu() {
+  // the GitHub copy reads it through RobinAI, which needs the sign-in
+  if (ACCOUNT && !hasAccess()) {
+    if (gpu.state !== "login") { gpu = { state: "login" }; broadcast({ t: "gpu", gpu, fake: FAKE }); }
+    return false;
+  }
   const n = ++gpuAsked;
   const r = await gpuRun("status");
   const ok = r.ok && /GPU 서버: /.test(r.out);
@@ -1743,7 +1812,7 @@ async function startSession(sessionManager, base = cwd, ticket = null) {
     writeFileSync(modelsPath, JSON.stringify({
       providers: {
         robinai: {
-          baseUrl: ACCOUNT ? "https://ai.yoonrobin.xyz/api/robincode/v1" : `http://127.0.0.1:${modelPort}/v1`,
+          baseUrl: ACCOUNT ? `${AI_ORIGIN}/api/robincode/v1` : `http://127.0.0.1:${modelPort}/v1`,
           api: "openai-completions",
           apiKey: "set-at-runtime",
           compat: { thinkingFormat: "qwen-chat-template", supportsDeveloperRole: false, maxTokensField: "max_tokens" },
@@ -1763,7 +1832,9 @@ async function startSession(sessionManager, base = cwd, ticket = null) {
     piSettings.compaction = { ...piSettings.compaction, reserveTokens: RESERVE };
     writeFileSync(settingsPath, JSON.stringify(piSettings, null, 2));
     runtime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath });
+    // (the GitHub copy: the sign-in grant, when robin signed in before the first conversation)
     if (!ACCOUNT) await runtime.setRuntimeApiKey("robinai", apiKey);
+    else if (accessToken) await runtime.setRuntimeApiKey("robinai", accessToken);
   }
   const model = runtime.getModel("robinai", MODEL_ID);
   if (!model) throw new Error("모델 설정을 읽지 못했어요.");
@@ -2139,7 +2210,7 @@ const state = () => {
   const firstWords = first ? titleOf(wordsOf(first.content)) : "";
   return {
     version: versionOut(),
-    cwd, chat: !!cur?.chat, folder: cur?.chat ? "" : cwd ? basename(cwd) || cwd : "", model: "Qwen3.8-27B", fake: FAKE, gpuFake: !!FAKE_GPU, account: ACCOUNT, gpu: ACCOUNT ? { state: "account", expires: accessUntil } : gpu, gpuJob: job, mode: cur?.mode || "ask", thinking: !!settings.thinking,
+    cwd, chat: !!cur?.chat, folder: cur?.chat ? "" : cwd ? basename(cwd) || cwd : "", model: "Qwen3.8-27B", fake: FAKE, gpuFake: !!FAKE_GPU, account: ACCOUNT, access: accessUntil, gpu, gpuJob: job, mode: cur?.mode || "ask", thinking: !!settings.thinking,
     busy: busyNow(), compacting: !!session?.isCompacting, context: contextUsage(), history: history(),
     sessionFile: session?.sessionFile || null,
     asking: [...asking.values()].filter((a) => a.conv === cur).map(({ id, name, args, rule, risk, was }) => ({ id, name, args, rule, risk, was })),
@@ -2463,18 +2534,18 @@ const server = createServer(async (req, res) => {
     // few MB with pictures) is read: robin may open another meanwhile
     const here = cur;
     const body = await readJson(req);
-    if (ACCOUNT && url.pathname.startsWith("/api/gpu-")) {
-      send(res, 403, { error: "설치본에서는 GPU를 관리할 수 없어요." });
-      return;
+    if (ACCOUNT && url.pathname.startsWith("/api/gpu-") && !hasAccess()) {
+      const problem = await signIn();
+      if (problem) { send(res, 403, { error: problem.message }); return; }
     }
     switch (url.pathname) {
       case "/api/account": {
         if (!ACCOUNT) { send(res, 404, {}); return; }
         if (body.logout) {
           if (signingIn || runningList().length) { send(res, 409, { error: "진행 중인 작업을 먼저 마쳐 주세요." }); return; }
-          accessUntil = 0;
-          await runtime.removeRuntimeApiKey("robinai");
-          broadcast({ t: "gpu", gpu: { state: "account", expires: 0 }, fake: false });
+          forgetAccess();
+          await runtime?.removeRuntimeApiKey("robinai");
+          refreshGpu();
         } else {
           const problem = await signIn();
           if (problem) { send(res, 403, { error: problem.message }); return; }
@@ -3211,12 +3282,11 @@ try {
   log(`창 주소: ${url}`);
   // ROBINCODE_URLFILE: the address goes there too (tests open it headless)
   if (process.env.ROBINCODE_URLFILE) writeFileSync(process.env.ROBINCODE_URLFILE, url);
-  if (!ACCOUNT) {
-    refreshGpu();
-    setInterval(refreshGpu, 60000).unref();
-    // A rent may also have started from robinai-gpu.cmd or an earlier window.
-    setInterval(() => { if (nearOff() || (gpu.state === "starting" && !job?.running)) refreshGpu(); }, 20000).unref();
-  }
+  // (the GitHub copy: nothing is asked before robin signs in)
+  refreshGpu();
+  setInterval(refreshGpu, 60000).unref();
+  // A rent may also have started from robinai-gpu.cmd or an earlier window.
+  setInterval(() => { if (nearOff() || (gpu.state === "starting" && !job?.running)) refreshGpu(); }, 20000).unref();
   if (!NO_WINDOW) {
     if (!openWindow(url)) { alertBox("RobinCode 창을 띄울 브라우저(Edge·Chrome·Brave)가 없어요."); shutdown(); }
     // no page at all within a minute: the window never came
