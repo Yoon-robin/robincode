@@ -24,6 +24,7 @@ robin이 쓰는 코딩 에이전트 앱이에요. [Pi](https://www.npmjs.com/pac
 | `server.mjs` | Pi 세션들을 들고 HTTP + SSE로 창과 이야기하는 서버 |
 | `guard.mjs` | 도구 호출 검사(지우기·비밀 파일·git 강제 푸시 등) |
 | `folders.mjs` | 최근 폴더 목록 |
+| `sessions.mjs` | 지난 대화 목록(바뀌지 않은 대화 파일은 다시 읽지 않음) |
 | `web/` | 대화 창(React, Vite) |
 | `desktop/` | Windows 앱 껍데기(Electron) |
 | `fake-model.mjs`, `fake-gpu.mjs` | 시험용 가짜 모델·GPU |

@@ -34,6 +34,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { maskOld, recallText } from "./context.mjs";
+import { sessionLister } from "./sessions.mjs";
 import { addRecent, allFolders, cleanPath, folderExists, hideRecent, rows as folderRows, unhideRecent } from "./folders.mjs";
 import { danger, dropSecretLines, toolPath } from "./guard.mjs";
 import { hint as nearHint, nearest } from "./near.mjs";
@@ -2251,8 +2252,9 @@ async function openFolder(path) {
 // every folder's, plain conversations too, in one list (robin 2026-11-19: the
 // list was only the folder on screen, and another folder's past ones needed
 // the folder screen first)
+const sessionList = sessionLister();
 async function allSessions() {
-  return (await SessionManager.listAll(sessionDir))
+  return (await sessionList(sessionDir))
     .filter((x) => x.messageCount > 0)
     .sort((a, b) => b.modified - a.modified);
 }
@@ -2282,7 +2284,7 @@ async function listSessions(q = "") {
     .map((x) => ({ ...brief(x), snippet: snippetOf(x.allMessagesText || x.firstMessage || "", needle) }));
 }
 // any folder's (a conversation going on elsewhere, or one that ended there)
-const findSession = async (path) => (await SessionManager.listAll(sessionDir)).find((x) => x.path === path && x.messageCount > 0);
+const findSession = async (path) => (await sessionList(sessionDir)).find((x) => x.path === path && x.messageCount > 0);
 // a deleted conversation is only renamed (Pi lists *.jsonl), so the window's
 // "undo" can bring it back; the next start clears the ones older than a day
 const DELETED = ".deleted";
