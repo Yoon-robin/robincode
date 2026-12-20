@@ -104,6 +104,20 @@ function GpuProgress({ action, p, mini }) {
 
 // the GPU in the top bar: a lamp and a word, the whole of it in the title;
 // pressed, the GPU window (turn on, off, rent)
+function AccountButton({ expires, onError }) {
+  const [pending, setPending] = useState(false);
+  const connected = expires > useNow(1000);
+  async function change() {
+    setPending(true);
+    try { await api("/api/account", { logout: connected }); }
+    catch (e) { onError(e); }
+    finally { setPending(false); }
+  }
+  return <button type="button" className="head-btn head-gpu" disabled={pending} onClick={change}>
+    {pending ? "확인 중…" : connected ? "연결 끊기" : "Robin 로그인"}
+  </button>;
+}
+
 function HeadGpu({ gpu, fake, gpuFake, job, onOpen }) {
   const prog = progressOf(gpu, job);
   const state = prog ? "starting" : gpu.state || "unknown"; // a rent says "켜는 중" before Vast does
@@ -883,6 +897,7 @@ const shortDate = (iso) => { const d = new Date(iso); return Number.isNaN(d.getT
 // one word for where the updates stand: { kind, mark, tone, text, detail, relaunch }
 function updateStatus(v, u, now = Date.now()) {
   const checked = (at) => (at ? ` · ${ago(at, now)} 확인` : "");
+  if (u?.github) return { kind: "github", mark: "", text: "새 버전은 GitHub에서 받아 주세요." };
   if (u) {
     if (u.downloading) return { kind: "downloading", mark: "[ .. ]", text: `새 버전 ${verLabel(u.downloading).when}을 받는 중이에요`, detail: "다 받으면 여기서 다시 켤 수 있어요. 받는 동안에도 그대로 써요." };
     if (u.ready && u.ready !== u.version) return { kind: "ready", mark: "[NEW]", tone: "new", text: `새 버전 ${verLabel(u.ready).when}을 받아 뒀어요`, detail: "지금 다시 켜거나, 다음에 켤 때 바뀌어요.", relaunch: true };
@@ -1053,7 +1068,7 @@ function Settings({ state, notify, shellU, onNotify, onMode, onThink, onGpu, onP
           <h2 className="set-head">모델</h2>
           <div className="set-card">
             <SetRow name="모델"><span className="set-value val mono">{info.model}</span></SetRow>
-            {can ? <SubRow name="GPU" value={gpuWords} onClick={onGpu} title="GPU를 켜고 끄는 창을 열어요. 빌릴 자리는 거기서 골라요." />
+            {state.account ? <SetRow name="GPU"><span className="set-value">RobinAI</span></SetRow> : can ? <SubRow name="GPU" value={gpuWords} onClick={onGpu} title="GPU를 켜고 끄는 창을 열어요. 빌릴 자리는 거기서 골라요." />
               : <SetRow name="GPU"><span className="set-value">{gpuWords}</span></SetRow>}
             {gpu.credit != null && (
               <SetRow name="크레딧"><span className={`set-value${gpu.hours != null && gpu.hours <= 1 ? " warn" : gpu.left ? "" : " val"}`}>${gpu.credit}{gpu.left ? ` · ${gpu.left}` : ""}</span></SetRow>
@@ -1102,7 +1117,7 @@ function VersionPanel({ version: v, shellU: u, running, onClose, onError }) {
   const s = updateStatus(v, u, now);
   const l = verLabel(v.version);
   const busy = s.kind === "checking" || s.kind === "downloading";
-  const canCheck = u ? !!shell?.checkUpdate : !!v.canCheck;
+  const canCheck = u ? !u.github && !!shell?.checkUpdate : !!v.canCheck;
   const check = () => (u ? shell.checkUpdate() : api("/api/version", { check: true })).catch(onError);
   // a start again ends what runs: asked once more when something does
   const going = running.length;
@@ -2613,7 +2628,8 @@ export default function App() {
             </button>
           )}
           <span className="head-gap" />
-          <HeadGpu gpu={state.gpu} fake={state.fake} gpuFake={state.gpuFake} job={state.gpuJob} onOpen={() => setGpuOpen(true)} />
+          {state.account ? <AccountButton expires={state.gpu.expires} onError={fail} />
+            : <HeadGpu gpu={state.gpu} fake={state.fake} gpuFake={state.gpuFake} job={state.gpuJob} onOpen={() => setGpuOpen(true)} />}
           {settingsOn
             ? <button type="button" className="head-btn head-icon" aria-label="설정 닫기" title="설정 닫기 (Esc)" onClick={on.closeSettings}><Icon name="close" /></button>
             : <button type="button" className="head-btn head-icon" aria-label="이 대화에서 찾기" title="이 대화에서 찾기 (Ctrl+F)" onClick={on.find}><Icon name="search" /></button>}

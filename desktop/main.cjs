@@ -82,8 +82,8 @@ module.exports = function start(dir) {
   };
   // ---- an installed copy: updates and shortcuts ----------------------------------
   let updates = null;
-  let updateState = mine ? { version: mine.version } : null;
-  if (mine) {
+  let updateState = mine ? { version: mine.version, github: !!mine.github } : null;
+  if (mine && !mine.github) {
     const { updater } = require("./update.cjs");
     updates = updater({ mine, home, log, tell: (s) => { updateState = s; win?.webContents.send("robincode:update", s); } });
   }
@@ -109,11 +109,57 @@ module.exports = function start(dir) {
     if (!loaded && win) win.webContents.executeJavaScript(`document.getElementById("t") && (document.getElementById("t").textContent = ${JSON.stringify(text)})`).catch(() => {});
   };
 
+  // Keep the Robin login out of the agent, the local page and persistent Chromium storage.
+  async function login() {
+    const ai = "https://ai.yoonrobin.xyz";
+    const popup = new BrowserWindow({
+      parent: win, modal: true, width: 520, height: 720, autoHideMenuBar: true, show: !TEST,
+      webPreferences: { partition: "login-" + require("node:crypto").randomUUID(), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    const page = popup.webContents;
+    const loginSession = page.session;
+    const { cookies } = loginSession;
+    page.setWindowOpenHandler(() => ({ action: "deny" }));
+    const origins = [ai, "https://mail.yoonrobin.xyz", "https://cloud.yoonrobin.xyz"];
+    const restrict = (event, url) => { if (!origins.some(site => url.startsWith(site + "/"))) event.preventDefault(); };
+    page.on("will-navigate", restrict);
+    page.on("will-redirect", restrict);
+    try {
+      const cookie = await new Promise((done, fail) => {
+        const changed = (_, item, cause, removed) => {
+          if (!removed && item.name === "__Host-ai" && item.domain === "ai.yoonrobin.xyz" && item.secure && item.httpOnly)
+            done(item.value);
+        };
+        cookies.on("changed", changed);
+        popup.once("closed", () => { cookies.off("changed", changed); done(null); });
+        popup.loadURL(ai + "/").catch(fail);
+      });
+      if (!cookie) return { error: "로그인을 취소했어요." };
+      const response = await fetch(ai + "/api/robincode/access", {
+        method: "POST", headers: { Origin: ai, Cookie: "__Host-ai=" + cookie },
+        redirect: "error", signal: AbortSignal.timeout(15000),
+      });
+      if (response.status === 403) return { error: "이 계정에는 RobinCode 사용 권한이 없어요." };
+      if (!response.ok) return { error: "로그인을 확인하지 못했어요. 다시 로그인해 주세요." };
+      return await response.json();
+    } catch {
+      return { error: "RobinAI에 연결하지 못했어요. 인터넷 연결을 확인해 주세요." };
+    } finally {
+      if (!popup.isDestroyed()) popup.destroy();
+      await loginSession.clearStorageData().catch(() => log("[로그인] 임시 로그인 저장소를 비우지 못했어요.\n"));
+    }
+  }
+
   function startServer() {
     log(`\n==== ${new Date().toISOString()} RobinCode.exe\n`);
     server = spawn("node", [join(dir, "server.mjs"), "--pick", "--no-window", ...extra], {
-      cwd: dir, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      cwd: dir, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"],
       env: { ...process.env, ROBINCODE_PARENT: String(process.pid) }, // the server ends when this does, even by a crash
+    });
+    server.on("message", async (message) => {
+      if (!mine || message?.type !== "login") return;
+      const result = await login();
+      if (server?.connected) server.send(result);
     });
     let carry = "";
     const take = (b) => {
