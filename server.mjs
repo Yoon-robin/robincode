@@ -3148,10 +3148,13 @@ const RC_PATHS = ["robincode", "ops/windows/robincode-picker"];
 const kstStamp = (iso) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
   .format(new Date(iso)).replace(/[-:]/g, "").replace(" ", "-");
 const NOTE_FORMAT = "--format=%h%x09%cI%x09%s";
-// "RobinCode: 바로 실행 모드는 …" -> "바로 실행 모드는 …"
+// what the version window says of a commit: "RobinCode: 바로 실행 모드는 … (B-708)"
+// -> "바로 실행 모드는 …" (the backlog numbers are robin's bookkeeping, not news)
+const plainSubject = (subject) => String(subject || "").replace(/^RobinCode\s*[:：]\s*/i, "")
+  .replace(/\s*\((?:[BD]-\d+(?:\s*[~·,]\s*(?:[BD]-)?\d+)*)\)/g, "").trim();
 const notesOf = (out) => out.trim().split("\n").filter(Boolean).map((line) => {
   const [commit, at, ...s] = line.split("\t");
-  return { commit, at, subject: s.join("\t").replace(/^RobinCode\s*[:：]\s*/i, "").trim() };
+  return { commit, at, subject: plainSubject(s.join("\t")) };
 });
 const sameCommit = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
 const ver = { version: "", mode: INSTALLED ? "installed" : "repo", at: "", notes: [], fresh: [], pending: null, checking: false, checkedAt: 0, error: "" };
@@ -3161,7 +3164,7 @@ async function readVersion() {
   if (INSTALLED) {
     try {
       const j = JSON.parse(readFileSync(join(here, "version.json"), "utf8"));
-      Object.assign(ver, { version: String(j.version || ""), at: j.at || (j.build ? new Date(j.build * 1000).toISOString() : ""), notes: Array.isArray(j.notes) ? j.notes.slice(0, 20) : [] });
+      Object.assign(ver, { version: String(j.version || ""), at: j.at || (j.build ? new Date(j.build * 1000).toISOString() : ""), notes: Array.isArray(j.notes) ? j.notes.slice(0, 20).map((n) => ({ ...n, subject: plainSubject(n.subject) })) : [] });
     } catch { /* no version.json: nothing to say */ }
   } else if (HOME_REPO) {
     const r = await run("git", ["-C", HOME_REPO, "log", "-20", NOTE_FORMAT, "--", ...RC_PATHS], 20000);
