@@ -13,12 +13,7 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "^1.5.2",
-    "highlight.js": "^11.12.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "@earendil-works/pi-coding-agent": "^1.5.2"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -26,8 +21,13 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
+    "highlight.js": "^11.12.0",
     "lucide-react": "^1.70.0",
     "motion": "^12.43.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.7.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.3.6"
