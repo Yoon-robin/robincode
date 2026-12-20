@@ -2122,6 +2122,8 @@ export default function App() {
     api("/api/version", { seen: true }).catch(() => {});
     say(`새 버전으로 바뀌었어요 · ${verLabel(v.version).when}`, { label: "바뀐 것 보기", run: () => setPanel("version") });
   }, [state.version, say]);
+  // RobinCode.exe asks before its X stops these (a "failed" one has nothing going)
+  useEffect(() => { window.robincodeShell?.setGoing?.(state.running.filter((r) => !r.failed).length); }, [state.running]);
   const toldNew = useRef("");
   useEffect(() => {
     const s = updateStatus(state.version, shellU);

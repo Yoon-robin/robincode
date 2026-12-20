@@ -72,6 +72,9 @@ module.exports = function start(dir) {
   let healthy = !mine || !dir.startsWith(join(home, "versions"));
   let quitting = false;
   let said = "";
+  // conversations the page says are going (answering, or waiting for a GPU
+  // slot): the X stops them with the server, so it asks first
+  let going = 0;
 
   // the server's output, kept in a small log (cut back past 1 MB); the
   // window's token (in its address) is not written down
@@ -269,6 +272,7 @@ module.exports = function start(dir) {
     } catch (e) { log(`[창] 설치 파일을 켜지 못했어요: ${e.message}\n`); return false; }
   }
 
+  ipcMain.on("robincode:going", (e, n) => { if (ours(e.senderFrame?.url || "")) going = Math.max(0, Math.floor(Number(n)) || 0); });
   ipcMain.handle("robincode:update-state", () => updateState);
   ipcMain.handle("robincode:update-check", async (e) => (updates && ours(e.senderFrame?.url || "") ? updates.check() : updateState));
   // "다시 켜기": the new version from the next start, now
@@ -368,8 +372,19 @@ module.exports = function start(dir) {
       if (m?.[1] === "key") for (const type of ["keyDown", "keyUp"]) win?.webContents.sendInputEvent({ type, keyCode: m[2], modifiers: ["control"] });
       else if (m?.[1] === "close") win?.close();
     });
+    // Windows shutting down or signing out: no question in its way
+    for (const end of ["query-session-end", "session-end"]) win.on(end, () => { quitting = true; });
+    win.webContents.on("did-navigate", () => { going = 0; });
     // the page says the window size itself on a small screen (fit.js); keep it here
-    win.on("close", () => {
+    win.on("close", (e) => {
+      if (going > 0 && !quitting) {
+        // a test (a hidden window) answers "닫기", or "취소" with ROBINCODE_SHELL_TEST_CLOSE=cancel
+        const answer = TEST ? (process.env.ROBINCODE_SHELL_TEST_CLOSE === "cancel" ? 1 : 0)
+          : dialog.showMessageBoxSync(win, { type: "question", title: "RobinCode", message: `도는 대화 ${going}개가 멈춰요.`, detail: "쓰는 중인 답은 남지 않을 수 있어요.", buttons: ["닫기", "취소"], defaultId: 1, cancelId: 1, noLink: true });
+        log(`[창] 닫기: 도는 대화 ${going}개 → ${answer === 0 ? "닫음" : "취소"}\n`);
+        if (answer !== 0) { e.preventDefault(); return; }
+        quitting = true;
+      }
       // maximized or minimized: the size it goes back to (getNormalBounds), not the screen's
       try { writeFileSync(boundsFile, JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized(), zoom })); }
       catch (err) { log(`[창] 창 크기를 남기지 못했어요: ${err.message}\n`); }

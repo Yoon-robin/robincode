@@ -20,4 +20,6 @@ contextBridge.exposeInMainWorld("robincodeShell", {
     return () => ipcRenderer.removeListener("robincode:update", listener);
   },
   relaunch: () => ipcRenderer.invoke("robincode:relaunch"),
+  // how many conversations are going: closing the window asks first when some are
+  setGoing: (n) => ipcRenderer.send("robincode:going", n),
 });
