@@ -35,7 +35,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { fileURLToPath } from "node:url";
 import { maskOld, recallText } from "./context.mjs";
 import { sessionLister } from "./sessions.mjs";
-import { addRecent, allFolders, cleanPath, folderExists, hideRecent, rows as folderRows, unhideRecent } from "./folders.mjs";
+import { addRecent, allFolders, cleanPath, folderExists, hideRecent, rows as folderRows, startersOf, unhideRecent } from "./folders.mjs";
 import { danger, dropSecretLines, toolPath } from "./guard.mjs";
 import { hint as nearHint, nearest } from "./near.mjs";
 import { isCommit, restore as restoreSnap, take as takeSnap } from "./snaps.mjs";
@@ -2225,7 +2225,7 @@ const state = () => {
   const firstWords = first ? titleOf(wordsOf(first.content)) : "";
   return {
     version: versionOut(),
-    cwd, chat: !!cur?.chat, folder: cur?.chat ? "" : cwd ? basename(cwd) || cwd : "", model: "Qwen3.8-27B", fake: FAKE, gpuFake: !!FAKE_GPU, account: ACCOUNT, access: accessUntil, gpu, gpuJob: job, mode: cur?.mode || "ask", thinking: !!settings.thinking,
+    cwd, chat: !!cur?.chat, folder: cur?.chat ? "" : cwd ? basename(cwd) || cwd : "", starters: !cur?.chat && cwd ? startersOf(cwd) : [], model: "Qwen3.8-27B", fake: FAKE, gpuFake: !!FAKE_GPU, account: ACCOUNT, access: accessUntil, gpu, gpuJob: job, mode: cur?.mode || "ask", thinking: !!settings.thinking,
     busy: busyNow(), compacting: !!session?.isCompacting, context: contextUsage(), history: history(),
     sessionFile: session?.sessionFile || null,
     asking: [...asking.values()].filter((a) => a.conv === cur).map(({ id, name, args, rule, risk, was }) => ({ id, name, args, rule, risk, was })),

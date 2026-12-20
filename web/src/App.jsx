@@ -13,7 +13,6 @@ import { ago, seconds, useNow } from "./time.js";
 import { MODES, MODE_NAMES, MODE_TIPS, nextMode } from "./modes.js";
 import { BUILTIN, FOLDER_ONLY, INIT_PROMPT } from "./commands.js";
 
-const SUGGESTIONS = ["이 폴더 구조 설명해 줘", "package.json 읽어 줘", "README 고쳐 줘"];
 // a plain conversation's (no folder: talking, writing, thinking together)
 const CHAT_SUGGESTIONS = ["RobinCode로 뭘 할 수 있어?", "오늘 할 일 정리하는 거 도와줘", "아이디어 같이 생각해 줘"];
 const GPU_NAMES = { on: "켜짐", starting: "켜는 중", stopped: "멈춤", off: "꺼짐", unreachable: "확인 못 함", unknown: "확인 중", login: "로그인 필요" };
@@ -295,7 +294,8 @@ function Empty({ info, ready, onPick, onPlace }) {
       {/* no sentence saying what the app does: the folder picker above and the starters below say it */}
       {!linked && <p className="empty-note">연결하는 중이에요.</p>}
       <div className="starters">
-        {(info.chat ? CHAT_SUGGESTIONS : SUGGESTIONS).map((s) => (
+        {/* a folder's: from what is in it (folders.mjs startersFor) */}
+        {(info.chat ? CHAT_SUGGESTIONS : info.starters || []).map((s) => (
           <button key={s} type="button" className="starter" disabled={!ready} onClick={() => onPick(s)}>
             <span>{s}</span><Icon name="right" />
           </button>

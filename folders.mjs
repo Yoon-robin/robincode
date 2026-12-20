@@ -213,3 +213,34 @@ export function rows(all, q, max = 60) {
 }
 
 export const folderExists = (p) => !!p && existsSync(p) && isDir(p);
+
+// The starters of an empty conversation, from what is at the top of its
+// folder: "package.json 읽어 줘" in a folder with no package.json had the model
+// answer that there is none (robin's folders are not all Node projects).
+const MANIFESTS = ["package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", "pom.xml", "build.gradle", "CMakeLists.txt"];
+export function startersFor(names) {
+  const seen = names.filter((n) => !n.startsWith("."));
+  if (!seen.length) return ["여기에 새 프로젝트 만들어 줘", "README 만들어 줘"];
+  const lower = new Map(seen.map((n) => [n.toLowerCase(), n]));
+  const manifest = MANIFESTS.map((m) => lower.get(m.toLowerCase())).find(Boolean) || seen.find((n) => /\.(sln|csproj)$/i.test(n));
+  const readme = seen.find((n) => /^readme(\.|$)/i.test(n));
+  return [
+    "이 폴더 구조 설명해 줘",
+    manifest ? `${manifest} 읽어 줘` : names.includes(".git") ? "최근에 바뀐 것 알려 줘" : null,
+    readme ? `${readme} 고쳐 줘` : "README 만들어 줘",
+  ].filter(Boolean);
+}
+// read again only when the folder's own time changes (a name added, removed
+// or renamed at the top; what is inside a file does not change it)
+const startersSeen = new Map(); // folder -> { at, starters }
+export function startersOf(dir) {
+  let at;
+  try { at = statSync(dir).mtimeMs; } catch { return startersFor([]); }
+  const seen = startersSeen.get(dir);
+  if (seen?.at === at) return seen.starters;
+  let names = [];
+  try { names = readdirSync(dir); } catch { /* unreadable: as an empty one */ }
+  const starters = startersFor(names);
+  startersSeen.set(dir, { at, starters });
+  return starters;
+}
