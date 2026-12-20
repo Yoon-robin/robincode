@@ -254,7 +254,10 @@ function Picker() {
   };
   const onKey = (e) => {
     if (done) return;
-    if (e.key === "Tab") { e.preventDefault(); into(); }
+    // Tab in the search goes into the folder (as a terminal completes a path);
+    // anywhere else, and Shift+Tab, it moves as Tab does: the buttons were out of
+    // the keyboard's reach (2026-12-21 robincode-a11y.mjs: Tab on Esc did nothing)
+    if (e.key === "Tab" && !e.shiftKey && e.target === input.current) { e.preventDefault(); into(); }
     else if (e.key === "Escape") { e.preventDefault(); if (q) setQ(""); else cancel(); }
     else if (e.key === "Delete" && !q) { e.preventDefault(); hide(); }
     else if (e.key.toLowerCase() === "o" && e.ctrlKey) { e.preventDefault(); browse(); }
