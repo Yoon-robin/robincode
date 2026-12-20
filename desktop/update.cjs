@@ -5,8 +5,11 @@
 //   the server   robin's own copies (the zip from ai.yoonrobin.xyz): over
 //                `ssh contabo` from /opt/stack/robincode-dist, which RobinCode
 //                needs there anyway (the model, the GPU)
-//   GitHub       the copy from GitHub (version.json github): the assets of the
-//                latest release of Yoon-robin/robincode, public, over HTTPS
+//   GitHub       the copy from GitHub (version.json github): the files of the
+//                latest release of Yoon-robin/robincode, public, over HTTPS.
+//                The release download addresses, not GitHub's API: that allows
+//                60 requests an hour to an address without an account, which a
+//                school's or a café's shared one can use up (2026-12-21)
 // A new version goes to <home>\versions\<version>, which loader.cjs starts
 // next time. One that needs another Electron: from the server it is only told
 // (the whole zip has to come again); from GitHub its RobinCode-Setup.exe is
@@ -21,8 +24,8 @@ const { pipeline } = require("node:stream/promises");
 
 const DIST = process.env.ROBINCODE_UPDATE_DIST || "/opt/stack/robincode-dist"; // another folder: tests
 const SSH = ["-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"];
-// ROBINCODE_UPDATE_GITHUB: another release address (tests)
-const GITHUB = process.env.ROBINCODE_UPDATE_GITHUB || "https://api.github.com/repos/Yoon-robin/robincode/releases/latest";
+// ROBINCODE_UPDATE_GITHUB: another releases address (tests)
+const GITHUB = process.env.ROBINCODE_UPDATE_GITHUB || "https://github.com/Yoon-robin/robincode/releases";
 
 const run = (cmd, args, timeout) => new Promise((done) => {
   execFile(cmd, args, { windowsHide: true, timeout, maxBuffer: 1e6 }, (err, out, errOut) => done({ ok: !err, out: String(out || ""), err: String(errOut || err?.message || "") }));
@@ -50,8 +53,8 @@ function serverSource(host) {
   };
 }
 function githubSource(url = GITHUB) {
-  const headers = { "User-Agent": "RobinCode", Accept: "application/vnd.github+json" };
-  let assets = new Map();
+  const headers = { "User-Agent": "RobinCode" };
+  let tag = ""; // a release's tag is its version (release-robincode.mjs)
   const open = async (address, ms) => {
     const r = await fetch(address, { headers, redirect: "follow", signal: AbortSignal.timeout(ms) });
     if (!r.ok || !r.body) throw new Error(`GitHub에서 받지 못했어요(${r.status})`);
@@ -59,14 +62,16 @@ function githubSource(url = GITHUB) {
   };
   return {
     async latest() {
-      const release = await (await open(url, 30000).catch(() => { throw new Error("GitHub에 닿지 않아요"); })).json();
-      assets = new Map((release.assets || []).map((a) => [a.name, a.browser_download_url]));
-      if (!assets.has("latest.json")) throw new Error("GitHub 릴리스에 latest.json이 없어요");
-      return (await open(assets.get("latest.json"), 30000)).json();
+      let r;
+      try { r = await open(`${url}/latest/download/latest.json`, 30000); }
+      catch (e) { throw /\(404\)/.test(e.message) ? new Error("GitHub 릴리스에 latest.json이 없어요") : new Error("GitHub에 닿지 않아요"); }
+      const latest = await r.json();
+      tag = String(latest.version || "");
+      return latest;
     },
+    // from the release latest.json named (not "latest", which can move on meanwhile)
     async get(file, to) {
-      if (!assets.has(file)) throw new Error(`GitHub 릴리스에 ${file}이 없어요`);
-      await pipeline(Readable.fromWeb((await open(assets.get(file), 15 * 60000)).body), createWriteStream(to));
+      await pipeline(Readable.fromWeb((await open(`${url}/download/${encodeURIComponent(tag)}/${encodeURIComponent(file)}`, 15 * 60000)).body), createWriteStream(to));
     },
   };
 }
