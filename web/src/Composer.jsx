@@ -102,8 +102,9 @@ function Commands({ list, pick, onPick, onHover }) {
 
 const toPicture = (im, k) => ({ id: `${Date.now()}-${k}-${Math.random()}`, mimeType: im.mimeType, data: im.data, url: `data:${im.mimeType};base64,${im.data}` });
 
+// away: under the settings page, out of the keyboard's way (its notice stays: it shows over the page)
 export function Composer({ state, convKey, meter, notice, box, draft, setDraft, pastRef, attachRef, picturesRef, addPicturesRef, commands,
-  onSend, onStop, onError, onCommand, onShell, onMode, onUnqueueLast }) {
+  onSend, onStop, onError, onCommand, onShell, onMode, onUnqueueLast, away }) {
   const [pictures, setPictures] = useState([]);
   const [mention, setMention] = useState(null);
   const [files, setFiles] = useState(null);
@@ -313,9 +314,9 @@ export function Composer({ state, convKey, meter, notice, box, draft, setDraft, 
   return (
     <footer className="composer">
       {notice}
-      {open && <Mentions list={files} q={mention.q} pick={pick} onPick={insert} onHover={setPick} />}
-      {cmdOpen && <Commands list={cmdList} pick={cmdPick} onPick={pickCommand} onHover={setCmdPick} />}
-      <form className={`composer-box${shell ? " shell-mode" : ""}`} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      {open && !away && <Mentions list={files} q={mention.q} pick={pick} onPick={insert} onHover={setPick} />}
+      {cmdOpen && !away && <Commands list={cmdList} pick={cmdPick} onPick={pickCommand} onHover={setCmdPick} />}
+      <form className={`composer-box${shell ? " shell-mode" : ""}`} inert={away} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {shell && <span className="shell-tag mono" title="! 뒤의 명령을 모델을 거치지 않고 이 폴더에서 PowerShell로 바로 실행해요. 결과는 대화에 남아 모델도 봐요.">PowerShell</span>}
         {pictures.length > 0 && (
           <ul className="pics" aria-label="붙인 그림">
@@ -401,7 +402,7 @@ export function Composer({ state, convKey, meter, notice, box, draft, setDraft, 
           {stop ? "멈추기" : shell ? "실행" : "보내기"}
         </button>
       </form>
-      <div className="composer-foot">
+      <div className="composer-foot" inert={away}>
         {/* a plain conversation has no modes: it has only the web, which asks */}
         {!state.info.chat && (
           <button type="button" className={`mode mode-${mode}`} aria-label={`모드: ${MODE_NAMES[mode]}. 누르면 다음 모드`}

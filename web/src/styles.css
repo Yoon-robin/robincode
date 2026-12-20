@@ -344,6 +344,7 @@ html.glass .conv:hover, html.glass .conv:focus-within { --conv-bg: var(--press);
 html.glass .conv[aria-current="true"] { --conv-bg: var(--press); background: rgb(255 255 255 / 11%); }
 .app { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100%; background: var(--side); }
 .main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; border: 1px solid var(--line); border-right: 0; border-radius: var(--radius-win) 0 0 var(--radius-win); background: var(--page); }
+.main-body { display: contents; }
 .lost { margin: 10px 20px 0; padding: 9px 12px; border: 1px solid rgb(229 71 90 / 40%); border-radius: var(--radius); background: rgb(229 71 90 / 7%); color: var(--red); font-size: 14px; }
 
 /* ---- conversation ---- */
@@ -695,7 +696,10 @@ html.glass .conv[aria-current="true"] { --conv-bg: var(--press); background: rgb
 /* a question that came together with its step is open from its first frame:
    it still unfolds */
 @starting-style { .fold.grow.open { grid-template-rows: 0fr; } }
-.fold-in { min-height: 0; overflow: hidden; }
+.fold-in { min-height: 0; overflow: clip; }
+/* open: room for a row's focus ring (2px + 2px out) at the first and last row,
+   which the clip cut to its two sides; closed, nothing may show */
+.fold.open > .fold-in { overflow-clip-margin: 4px; }
 .step-out {
   margin: 0;
   padding: 10px 12px;
@@ -1781,6 +1785,7 @@ button.head-btn:hover { background: rgb(255 255 255 / 3%); border-color: var(--p
   .btn:active, .mini-btn:active, .place-btn:active, .acct:active { transform: none !important; }
   .ver-notes li { animation: none; }
   @keyframes pop-in { from { opacity: 0; } }
+  .logo { animation-duration: 0.2s; }
   @keyframes sheet-in { from { opacity: 0; } }
   .cursor, .spin, .status-mark, .md.streaming > :last-child::after { animation: none; }
   .switch, .switch::after, .starter .ico, .acct > .chev-r { transition: none; }

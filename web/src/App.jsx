@@ -2654,13 +2654,17 @@ export default function App() {
             <button type="button" className="mini-btn" onClick={keepGpu} disabled={keeping}>{keeping ? "알리는 중…" : "계속 켜 두기"}</button>
           </div>
         )}
-        {finding && <FindBar items={state.items} onClose={on.closeFind} />}
-        <Conversation state={state} outbox={outboxHere} asking={asking} onDecide={decide} onPick={on.pick} onPlace={on.place} onRewind={on.rewind} onRetry={on.retry} onBranch={on.branch} onGpu={on.gpu}
-          onUnqueue={on.unqueue} onPlanGo={on.planGo} />
-        <TodoPanel todo={todo} busy={state.busy} />
+        {/* under the settings page: Tab went on into the conversation and the
+            composer behind it (out of sight). display: contents, so the layout is the same */}
+        <div className="main-body" inert={settingsOn}>
+          {finding && <FindBar items={state.items} onClose={on.closeFind} />}
+          <Conversation state={state} outbox={outboxHere} asking={asking} onDecide={decide} onPick={on.pick} onPlace={on.place} onRewind={on.rewind} onRetry={on.retry} onBranch={on.branch} onGpu={on.gpu}
+            onUnqueue={on.unqueue} onPlanGo={on.planGo} />
+          <TodoPanel todo={todo} busy={state.busy} />
+        </div>
         <Composer state={state} convKey={convKey} meter={<ContextMeter context={state.context} busy={state.busy} onCompact={compact} />} box={box} draft={draft}
           setDraft={setDraft} pastRef={pastRef} attachRef={attachRef} picturesRef={picturesRef} addPicturesRef={addPicturesRef} commands={commands}
-          onSend={send} onStop={stop} onError={say} onCommand={on.command} onShell={on.shell} onMode={cycleMode} onUnqueueLast={on.unqueueLast}
+          onSend={send} onStop={stop} onError={say} onCommand={on.command} onShell={on.shell} onMode={cycleMode} onUnqueueLast={on.unqueueLast} away={settingsOn}
           notice={toast && <Toast key={toast.id} toast={toast} onDone={dropToast} onHold={holdToast} />} />
         {settingsOn && <Settings state={state} notify={notify} shellU={shellU} onNotify={on.notify} onMode={on.mode} onThink={on.think}
           onGpu={() => setGpuOpen(true)} onPanel={on.sheet} onClose={on.closeSettings} />}
