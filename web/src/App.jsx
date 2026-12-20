@@ -908,8 +908,9 @@ function updateStatus(v, u, now = Date.now()) {
     return { kind: "none", mark: "[ .. ]", text: "켜고 조금 뒤에 새 버전을 확인해요" };
   }
   const p = v?.pending;
-  if (p && p.blocked) return { kind: "blocked", mark: "[ !! ]", tone: "warn", text: `새 버전이 GitHub에 있어요 (바뀐 것 ${p.count}개)`, detail: p.blocked };
-  if (p) return { kind: "pending", mark: "[NEW]", tone: "new", text: `새 버전이 GitHub에 있어요 (바뀐 것 ${p.count}개)`, detail: "다시 켜면 받아서 바뀌어요.", relaunch: true };
+  const newer = p && `새 버전이 GitHub에 있어요${p.count ? ` (바뀐 것 ${p.count}개)` : ""}`;
+  if (p && p.blocked) return { kind: "blocked", mark: "[ !! ]", tone: "warn", text: newer, detail: p.blocked };
+  if (p) return { kind: "pending", mark: "[NEW]", tone: "new", text: newer, detail: "다시 켜면 받아서 바뀌어요.", relaunch: true };
   if (v?.checking) return { kind: "checking", mark: "[ .. ]", text: "새 버전이 있는지 보는 중이에요" };
   if (v?.error) return { kind: "error", mark: "[FAIL]", tone: "bad", text: "새 버전을 확인하지 못했어요", detail: `${v.error}${checked(v.checkedAt)}` };
   if (v?.checkedAt) return { kind: "ok", mark: "[ OK ]", text: `최신 버전이에요${checked(v.checkedAt)}` };
@@ -2127,7 +2128,7 @@ export default function App() {
     const next = s.kind === "ready" ? (shellU.ready || shellU.setup?.version) : s.kind === "pending" ? state.version.pending.version : "";
     if (!next || toldNew.current === next) return;
     toldNew.current = next;
-    say(s.kind === "ready" ? "새 버전을 받아 뒀어요. 다시 켜면 바뀌어요." : `새 버전이 GitHub에 있어요 (바뀐 것 ${state.version.pending.count}개).`,
+    say(s.kind === "ready" ? "새 버전을 받아 뒀어요. 다시 켜면 바뀌어요." : `${s.text}.`,
       { label: "버전 보기", run: () => setPanel("version") });
   }, [state.version, shellU, say]);
   const loadSessions = useCallback(() => {

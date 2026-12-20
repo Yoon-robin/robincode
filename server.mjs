@@ -3152,10 +3152,14 @@ const NOTE_FORMAT = "--format=%h%x09%cI%x09%s";
 // -> "바로 실행 모드는 …" (the backlog numbers are robin's bookkeeping, not news)
 const plainSubject = (subject) => String(subject || "").replace(/^RobinCode\s*[:：]\s*/i, "")
   .replace(/\s*\((?:[BD]-\d+(?:\s*[~·,]\s*(?:[BD]-)?\d+)*)\)/g, "").trim();
-const notesOf = (out) => out.trim().split("\n").filter(Boolean).map((line) => {
+const commitsOf = (out) => out.trim().split("\n").filter(Boolean).map((line) => {
   const [commit, at, ...s] = line.split("\t");
-  return { commit, at, subject: plainSubject(s.join("\t")) };
+  return { commit, at, subject: s.join("\t") };
 });
+// news for someone using RobinCode: the paths also catch brand-wide passes,
+// other apps' commits (Rove) and cleanups, which never name RobinCode
+const isNews = (c) => /robincode/i.test(c.subject);
+const notesOf = (commits) => commits.filter(isNews).map((c) => ({ ...c, subject: plainSubject(c.subject) }));
 const sameCommit = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
 const ver = { version: "", mode: INSTALLED ? "installed" : "repo", at: "", notes: [], fresh: [], pending: null, checking: false, checkedAt: 0, error: "" };
 const versionOut = () => ({ ...ver, canCheck: CAN_PULL });
@@ -3167,9 +3171,9 @@ async function readVersion() {
       Object.assign(ver, { version: String(j.version || ""), at: j.at || (j.build ? new Date(j.build * 1000).toISOString() : ""), notes: Array.isArray(j.notes) ? j.notes.slice(0, 20).map((n) => ({ ...n, subject: plainSubject(n.subject) })) : [] });
     } catch { /* no version.json: nothing to say */ }
   } else if (HOME_REPO) {
-    const r = await run("git", ["-C", HOME_REPO, "log", "-20", NOTE_FORMAT, "--", ...RC_PATHS], 20000);
-    const notes = r.ok ? notesOf(r.out) : [];
-    if (notes[0]) Object.assign(ver, { version: `${kstStamp(notes[0].at)}-${notes[0].commit}`, at: notes[0].at, notes });
+    const r = await run("git", ["-C", HOME_REPO, "log", "-80", NOTE_FORMAT, "--", ...RC_PATHS], 20000);
+    const all = r.ok ? commitsOf(r.out) : [];
+    if (all[0]) Object.assign(ver, { version: `${kstStamp(all[0].at)}-${all[0].commit}`, at: all[0].at, notes: notesOf(all).slice(0, 20) });
   }
   if (!ver.version) return;
   const top = ver.notes[0]?.commit || "";
@@ -3199,14 +3203,15 @@ async function checkNewer() {
     if (!(await git("fetch", "--quiet", "origin", "main")).ok) throw new Error("GitHub에 닿지 않아요");
     const r = await git("log", NOTE_FORMAT, "HEAD..origin/main", "--", ...RC_PATHS);
     if (!r.ok) throw new Error("새 버전을 읽지 못했어요");
-    const notes = notesOf(r.out);
+    const all = commitsOf(r.out);
+    const notes = notesOf(all);
     let blocked = "";
-    if (notes.length) {
+    if (all.length) {
       // what stops the next start from taking it (selfUpdate's own checks)
       if ((await git("rev-parse", "--abbrev-ref", "HEAD")).out.trim() !== "main") blocked = "main 브랜치가 아니라서 받지 않아요";
       else if ((await git("--no-optional-locks", "status", "--porcelain", "--untracked-files=no")).out.trim()) blocked = "고친 파일이 있어서 받지 않아요. 커밋하거나 되돌리면 받아요";
     }
-    ver.pending = notes.length ? { version: `${kstStamp(notes[0].at)}-${notes[0].commit}`, count: notes.length, notes: notes.slice(0, 12), blocked } : null;
+    ver.pending = all.length ? { version: `${kstStamp(all[0].at)}-${all[0].commit}`, count: notes.length, notes: notes.slice(0, 12), blocked } : null;
     ver.error = "";
   } catch (e) {
     ver.error = e.message;
