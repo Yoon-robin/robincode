@@ -182,7 +182,7 @@ function onEvent(state, e) {
       // a `!명령` still running there: it shows (and Esc stops it) again
       if (s.shell) now.items = [...now.items, { kind: "shell", id: `sh-${s.shell.id}`, command: s.shell.command, output: s.shell.output || "", status: "run", startedAt: s.shell.startedAt || Date.now() }];
       return {
-        ...state, ready: true, info: { cwd: s.cwd, folder: s.folder, chat: !!s.chat, model: s.model, starters: s.starters || [] }, fake: s.fake, account: !!s.account, access: s.access || 0, gpu: s.gpu, gpuFake: !!s.gpuFake, gpuJob: s.gpuJob || null,
+        ...state, ready: true, info: { cwd: s.cwd, folder: s.folder, chat: !!s.chat, model: s.model, starters: s.starters || [] }, fake: s.fake, account: !!s.account, access: s.access || 0, remote: s.remote || null, gpu: s.gpu, gpuFake: !!s.gpuFake, gpuJob: s.gpuJob || null,
         mode: s.mode, thinking: !!s.thinking, think: now.think, context: s.context, busy: s.busy, startedAt: s.busy ? s.startedAt || Date.now() : 0,
         phase: s.compacting ? "compact" : now.current ? "write" : "think", compacting: !!s.compacting, compactOnly: !!s.compacting,
         items: now.items, current: now.current, sessionFile: s.sessionFile, title: s.title, retry: null, running: s.running || [], queued: s.queued || [], saved: !!s.saved,
@@ -318,6 +318,7 @@ function onEvent(state, e) {
     case "queued": return { ...state, queued: e.queued || [] };
     case "gpu": return { ...state, gpu: e.gpu, fake: e.fake };
     case "access": return { ...state, access: e.expires };
+    case "remote": return { ...state, remote: e.remote };
     case "version": return { ...state, version: e.version };
     case "gpu_job": return { ...state, gpuJob: e.job };
     // to "바로 실행": the server said yes to the question on screen too

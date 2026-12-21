@@ -10,14 +10,18 @@ try {
 // opened first without the token (a plain address), then given it after the #
 window.addEventListener("hashchange", () => location.reload());
 
+// opened from RobinAI's remote control (ai.yoonrobin.xyz/code/<pc>/): every address is under the PC's
+const base = (location.pathname.match(/^\/code\/[\w-]+(?=\/)/) || [""])[0];
+export const remoteHere = !!base;
+
 // a sent picture, by its id (the list of messages carries the id, not the picture)
-export const picUrl = (id) => `/api/pic/${id}?t=${encodeURIComponent(token || "")}`;
+export const picUrl = (id) => `${base}/api/pic/${id}?t=${encodeURIComponent(token || "")}`;
 
 // the folder screen (web/picker, served at /picker/), in this same window
-export const pickerUrl = () => `/picker/?t=${encodeURIComponent(token || "")}`;
+export const pickerUrl = () => `${base}/picker/?t=${encodeURIComponent(token || "")}`;
 
 export async function api(path, body = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(base + path, {
     method: "POST",
     headers: { "content-type": "application/json", "x-robincode-token": token || "" },
     body: JSON.stringify(body),
@@ -30,7 +34,7 @@ export async function api(path, body = {}) {
 // calls onEvent for every server event; onLink(true/false) when the stream
 // comes and goes (EventSource reconnects by itself while the server lives)
 export function connect(onEvent, onLink) {
-  const source = new EventSource(`/api/events?t=${encodeURIComponent(token || "")}`);
+  const source = new EventSource(`${base}/api/events?t=${encodeURIComponent(token || "")}`);
   source.onopen = () => onLink(true);
   // The model writes 120-140 tokens a second, each its own event: every one copied the
   // list of messages and drew the answer again (its Markdown parsed from the start). The

@@ -30,7 +30,7 @@ import { rm } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { maskOld, recallText } from "./context.mjs";
@@ -39,6 +39,7 @@ import { addRecent, allFolders, cleanPath, folderExists, hideRecent, rows as fol
 import { danger, dropSecretLines, toolPath } from "./guard.mjs";
 import { hint as nearHint, nearest } from "./near.mjs";
 import { isCommit, restore as restoreSnap, take as takeSnap } from "./snaps.mjs";
+import { startRemote } from "./remote.mjs";
 
 // Pi, loaded once its packages are there (getReady)
 let createAgentSession, DefaultResourceLoader, estimateTokens, ModelRuntime, SessionManager, compactWith, psOps, Type;
@@ -259,12 +260,14 @@ function forgetAccess() {
   accessToken = "";
   broadcast({ t: "access", expires: 0 });
 }
-function signIn() {
+// quiet: only from the login RobinCode.exe keeps, never its login window (remote control
+// renews by itself, maybe with nobody at the PC)
+function signIn(quiet = false) {
   if (signingIn) return signingIn;
   if (!process.connected) return Promise.resolve({ message: "RobinCode.exe에서 Robin 계정으로 로그인해 주세요." });
   signingIn = new Promise((done) => {
     process.once("message", done);
-    process.send({ type: "login" });
+    process.send({ type: "login", ...(quiet ? { quiet: true } : {}) });
   }).then(async (grant) => {
     if (!grant?.token || !(grant.expires > Date.now())) return { message: grant?.error || "로그인을 취소했어요." };
     await runtime?.setRuntimeApiKey("robinai", grant.token);
@@ -2225,7 +2228,7 @@ const state = () => {
   const firstWords = first ? titleOf(wordsOf(first.content)) : "";
   return {
     version: versionOut(),
-    cwd, chat: !!cur?.chat, folder: cur?.chat ? "" : cwd ? basename(cwd) || cwd : "", starters: !cur?.chat && cwd ? startersOf(cwd) : [], model: "Qwen4-35B", fake: FAKE, gpuFake: !!FAKE_GPU, account: ACCOUNT, access: accessUntil, gpu, gpuJob: job, mode: cur?.mode || "ask", thinking: !!settings.thinking,
+    cwd, chat: !!cur?.chat, folder: cur?.chat ? "" : cwd ? basename(cwd) || cwd : "", starters: !cur?.chat && cwd ? startersOf(cwd) : [], model: "Qwen4-35B", fake: FAKE, gpuFake: !!FAKE_GPU, account: ACCOUNT, access: accessUntil, remote: remoteState(), gpu, gpuJob: job, mode: cur?.mode || "ask", thinking: !!settings.thinking,
     busy: busyNow(), compacting: !!session?.isCompacting, context: contextUsage(), history: history(),
     sessionFile: session?.sessionFile || null,
     asking: [...asking.values()].filter((a) => a.conv === cur).map(({ id, name, args, rule, risk, was }) => ({ id, name, args, rule, risk, was })),
@@ -2308,6 +2311,42 @@ try {
 // ---- the window's HTTP side ----------------------------------------------------
 const token = randomBytes(18).toString("base64url");
 const clients = new Set();
+
+// ---- remote control (remote.mjs): this RobinCode from ai.yoonrobin.xyz/code, as
+// the window has it. Only with a Robin login (the GitHub copy); off until robin
+// turns it on, then on at every start until turned off.
+// ROBINCODE_REMOTE_TOKEN (with --fake, tests): the grant, for a test RobinAI
+const REMOTE = ACCOUNT || (FAKE && !!process.env.ROBINCODE_REMOTE_TOKEN);
+let remote = null;
+let remoteLinked = false;
+function remoteState() { return REMOTE ? { on: !!remote, linked: remoteLinked } : null; }
+async function remoteGrant(force) {
+  if (!ACCOUNT) return process.env.ROBINCODE_REMOTE_TOKEN;
+  if (force) accessUntil = 0;
+  if (!hasAccess() && await signIn(true)) return null;
+  return accessToken;
+}
+async function setRemote(on) {
+  if (settings.remote !== on) { settings.remote = on; saveSettings(); }
+  if (on === !!remote) return;
+  if (!on) {
+    const r = remote;
+    remote = null;
+    remoteLinked = false;
+    broadcast({ t: "remote", remote: remoteState() });
+    await r.stop();
+    return;
+  }
+  if (!settings.remoteId) { settings.remoteId = randomBytes(12).toString("base64url"); saveSettings(); }
+  const mine = startRemote({
+    origin: AI_ORIGIN, pc: settings.remoteId, name: hostname(), version: ver.version || "dev",
+    local: `http://127.0.0.1:${port}`, localToken: token, grant: remoteGrant,
+    onLink: (linked) => { if (remote !== mine) return; remoteLinked = linked; broadcast({ t: "remote", remote: remoteState() }); },
+    log,
+  });
+  remote = mine;
+  broadcast({ t: "remote", remote: remoteState() });
+}
 // the server ends when its window does; watching the browser process would not
 // do, since a second RobinCode's browser hands its window to the first one's
 // process (same profile) and exits at once
@@ -2376,7 +2415,8 @@ async function pickerCall(req, res, url) {
   const name = url.pathname.slice("/picker/api/".length);
   if (name !== "bye") clearTimeout(closeTimer);
   const body = req.method === "POST" ? await readJson(req) : {};
-  const back = cwd ? `/#t=${token}` : null;
+  // relative to /picker/: also under /code/<pc>/ (remote control)
+  const back = cwd ? `../#t=${token}` : null;
   switch (name) {
     case "rows":
       send(res, 200, { ...folderRows(folderList(), url.searchParams.get("q") || "", 60), back: !!back });
@@ -2389,10 +2429,12 @@ async function pickerCall(req, res, url) {
       if (!folderExists(p)) { send(res, 404, { error: `그 폴더가 없어요: ${p}` }); return; }
       const opened = await openFolder(p);
       folders = null;
-      send(res, 200, { path: opened, next: `/#t=${token}` });
+      send(res, 200, { path: opened, next: `../#t=${token}` });
       return;
     }
     case "browse": {
+      // the Explorer dialog would come up on the PC, where nobody is (remote control)
+      if (req.headers["x-robincode-remote"]) { send(res, 409, { error: "웹에서는 폴더 경로를 써 주세요." }); return; }
       const start = String(body.start || "");
       const r = await browseFolder(folderExists(start) ? start : cwd || HOME_REPO || homedir());
       if (r.error) { send(res, 500, { error: r.error }); return; }
@@ -2557,6 +2599,17 @@ const server = createServer(async (req, res) => {
       if (problem) { send(res, 403, { error: problem.message }); return; }
     }
     switch (url.pathname) {
+      case "/api/remote": {
+        if (!REMOTE) { send(res, 404, {}); return; }
+        // turned on at the PC while signed out: the login now, not "연결 중" for ever
+        if (body.on && ACCOUNT && !hasAccess()) {
+          const problem = await signIn();
+          if (problem) { send(res, 403, { error: problem.message }); return; }
+        }
+        await setRemote(!!body.on);
+        send(res, 200, remoteState());
+        return;
+      }
       case "/api/account": {
         if (!ACCOUNT) { send(res, 404, {}); return; }
         if (body.logout) {
@@ -3315,6 +3368,7 @@ try {
     if (settings.port !== server.address().port) { settings.port = server.address().port; saveSettings(); }
   }
   port = server.address().port;
+  if (REMOTE && settings.remote) setRemote(true);
   const url = cwd ? `http://127.0.0.1:${port}/#t=${token}` : `http://127.0.0.1:${port}/picker/?t=${token}`;
   log(`RobinCode ${FAKE ? "(가짜 모델) " : ""}${cwd ? `폴더 ${cwd}` : "폴더 고르는 화면"}`);
   log(`창 주소: ${url}`);

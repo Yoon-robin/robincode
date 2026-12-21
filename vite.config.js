@@ -10,7 +10,8 @@ const out = fileURLToPath(new URL("./web/dist", import.meta.url));
 
 export default defineConfig({
   root: "web",
-  base: "/",
+  // relative: the same build at / on the PC and at /code/<pc>/ through RobinAI (remote control)
+  base: "./",
   plugins: [
     react(),
     // vite's own emptyOutDir uses fs.rmSync, which on Node 24.13 for Windows

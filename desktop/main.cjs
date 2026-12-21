@@ -208,7 +208,8 @@ module.exports = function start(dir) {
       // robin signed out in the window: the kept login goes too
       if (mine && message?.type === "logout") { dropRenew(); return; }
       if (!mine || message?.type !== "login") return;
-      const result = await login();
+      // quiet (remote control): the kept login only, no window over robin's screen
+      const result = message.quiet ? (await renewAccess()) || { error: "Robin 계정으로 로그인해 주세요." } : await login();
       if (server?.connected) server.send(result);
     });
     let carry = "";

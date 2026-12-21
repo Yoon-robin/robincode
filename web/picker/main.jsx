@@ -21,12 +21,14 @@ import "./picker.css";
 // (not in this build, 3 MB); the browser fetches only the parts it shows
 const fonts = document.createElement("link");
 fonts.rel = "stylesheet";
-fonts.href = "/fonts/pretendard/pretendardvariable-dynamic-subset.css";
+fonts.href = "../fonts/pretendard/pretendardvariable-dynamic-subset.css"; // relative: also under /code/<pc>/ (remote control)
 document.head.append(fonts);
 
 fitWindow();
 
 const token = new URLSearchParams(location.search).get("t") || "";
+// through RobinAI (ai.yoonrobin.xyz/code/<pc>/): no Explorer dialog, nobody is at the PC
+const remote = /^\/code\//.test(location.pathname);
 async function api(path, body) {
   // relative: /api/… under robincode-ui.ps1, /picker/api/… under server.mjs
   const r = await fetch(path, {
@@ -260,7 +262,7 @@ function Picker() {
     if (e.key === "Tab" && !e.shiftKey && e.target === input.current) { e.preventDefault(); into(); }
     else if (e.key === "Escape") { e.preventDefault(); if (q) setQ(""); else cancel(); }
     else if (e.key === "Delete" && !q) { e.preventDefault(); hide(); }
-    else if (e.key.toLowerCase() === "o" && e.ctrlKey) { e.preventDefault(); browse(); }
+    else if (e.key.toLowerCase() === "o" && e.ctrlKey && !remote) { e.preventDefault(); browse(); }
   };
 
   return (
@@ -292,7 +294,7 @@ function Picker() {
               {view.loaded && (
                 <CommandEmpty>
                   {view.mode === "search" ? "맞는 폴더가 없어요." : "아직 연 폴더가 없어요."}
-                  <span className="text-dim"> 아래 "다른 폴더 찾기"로 골라도 돼요.</span>
+                  {!remote && <span className="text-dim"> 아래 "다른 폴더 찾기"로 골라도 돼요.</span>}
                 </CommandEmpty>
               )}
               {view.rows.length > 0 && (
@@ -350,9 +352,11 @@ function Picker() {
                 <span className="inline-flex items-center gap-1"><Kbd>Esc</Kbd> {view.back ? "돌아가기" : "닫기"}</span>
               </div>
               <div className="flex items-center gap-2">
-                <Button variant="outline" onClick={browse} disabled={busy}>
-                  다른 폴더 찾기 <Kbd className="border-line-weak text-faint">Ctrl O</Kbd>
-                </Button>
+                {!remote && (
+                  <Button variant="outline" onClick={browse} disabled={busy}>
+                    다른 폴더 찾기 <Kbd className="border-line-weak text-faint">Ctrl O</Kbd>
+                  </Button>
+                )}
                 <Button onClick={() => open()} disabled={!canOpen}>
                   이 폴더에서 열기 <Kbd className="border-black/25 text-black/60">↵</Kbd>
                 </Button>

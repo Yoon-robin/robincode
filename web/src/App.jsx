@@ -1012,7 +1012,7 @@ function Select({ label, value, options, disabled, onChange }) {
     </span>
   );
 }
-function Settings({ state, notify, shellU, onNotify, onMode, onThink, onGpu, onPanel, onClose }) {
+function Settings({ state, notify, shellU, onNotify, onMode, onThink, onRemote, onGpu, onPanel, onClose }) {
   const page = useRef(null);
   useEffect(() => {
     page.current?.focus();
@@ -1087,6 +1087,15 @@ function Settings({ state, notify, shellU, onNotify, onMode, onThink, onGpu, onP
                 tip={window.robincodeShell ? "막혀 있어요. Windows 설정 > 알림에서 RobinCode를 켜 주세요." : "막혀 있어요. 창의 사이트 설정에서 알림을 허용해 주세요."}>
                 <button type="button" className={`toggle${notify === "on" ? " on" : ""}`} aria-pressed={notify === "on"} aria-label="Windows 알림" disabled={blocked} onClick={onNotify}
                   title={blocked ? undefined : "다른 창을 보고 있을 때 허락이 필요하거나 끝나면 Windows 알림으로 알려요."}>
+                  <span className="switch" aria-hidden="true" />
+                </button>
+              </SetRow>
+            )}
+            {state.remote && (
+              <SetRow name="원격 제어">
+                {state.remote.on && <span className={`set-value${state.remote.linked ? " val" : ""}`}>{state.remote.linked ? "ai.yoonrobin.xyz/code" : "연결 중"}</span>}
+                <button type="button" className={`toggle${state.remote.on ? " on" : ""}`} aria-pressed={state.remote.on} aria-label="원격 제어" onClick={onRemote}
+                  title={state.remote.on ? "누르면 꺼요" : "켜 두면 ai.yoonrobin.xyz/code에서 이 RobinCode를 다뤄요"}>
                   <span className="switch" aria-hidden="true" />
                 </button>
               </SetRow>
@@ -2576,6 +2585,7 @@ export default function App() {
     sheet: useStable((name) => { backTo.current = "settings"; setPanel(name); }),
     mode: useStable((m) => setMode(m)),
     think: useStable(() => api("/api/thinking", { on: !state.thinking }).catch(fail)),
+    remote: useStable(() => api("/api/remote", { on: !state.remote?.on }).catch(fail)),
     find: useStable(() => { setFinding(true); requestAnimationFrame(() => { const el = document.querySelector(".find-bar input"); el?.focus(); el?.select(); }); }),
     closeFind: useStable(() => { setFinding(false); focusBox(); }),
     pick: useStable((s) => send(s)),
@@ -2669,7 +2679,7 @@ export default function App() {
           setDraft={setDraft} pastRef={pastRef} attachRef={attachRef} picturesRef={picturesRef} addPicturesRef={addPicturesRef} commands={commands}
           onSend={send} onStop={stop} onError={say} onCommand={on.command} onShell={on.shell} onMode={cycleMode} onUnqueueLast={on.unqueueLast} away={settingsOn}
           notice={toast && <Toast key={toast.id} toast={toast} onDone={dropToast} onHold={holdToast} />} />
-        {settingsOn && <Settings state={state} notify={notify} shellU={shellU} onNotify={on.notify} onMode={on.mode} onThink={on.think}
+        {settingsOn && <Settings state={state} notify={notify} shellU={shellU} onNotify={on.notify} onMode={on.mode} onThink={on.think} onRemote={on.remote}
           onGpu={() => setGpuOpen(true)} onPanel={on.sheet} onClose={on.closeSettings} />}
         {panel === "memory" && <MemoryPanel name={folderName} onClose={on.closePanel} onError={on.say} />}
         {panel === "help" && <HelpPanel commands={commands} onClose={on.closePanel} />}

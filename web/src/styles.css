@@ -10,8 +10,8 @@
    right. V3.4 (2026-11-20, docs/brand.md 부품 더): dialogs as head / body /
    foot, menus r12 with rows r8, list rows on --raise with a blue edge on the
    chosen one, chip and outline buttons, status chips, search fields 34 r8. */
-@font-face { font-family: "Robin Term"; src: url("/fonts/robin-term.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
-@font-face { font-family: "Pretendard"; src: url("/fonts/pretendard-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Robin Term"; src: url("../fonts/robin-term.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Pretendard"; src: url("../fonts/pretendard-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 
 :root {
   /* RobinX V3.2 (docs/brand.md, docs/brand/robinx-v3-tokens.css; robin
@@ -1432,6 +1432,7 @@ button.head-btn:hover { background: rgb(255 255 255 / 3%); border-color: var(--p
 .set-row:only-child { border-radius: 14px; }
 .set-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .set-ctl { display: flex; flex: none; align-items: center; justify-content: flex-end; max-width: 62%; min-width: 0; }
+.set-ctl .set-value + .toggle { margin-left: 10px; }
 .set-value { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--soft); font-variant-numeric: tabular-nums; }
 .set-value.mono { display: block; font-size: 12px; }
 .set-value.warn { color: var(--amber); }
