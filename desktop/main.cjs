@@ -294,9 +294,11 @@ module.exports = function start(dir) {
   app.whenReady().then(() => {
     nativeTheme.themeSource = "dark"; // a dark title bar
     if (mine && !TEST) shortcuts();
-    // a look for a new version once the window is up, then every 6 hours
+    // a look for a new version right away (a few seconds, for the window to come
+    // up first), then every 6 hours. It was 20 s, from when the look went over
+    // ssh; a window closed within that never got the version it was behind on
     if (updates && (!TEST || process.env.ROBINCODE_UPDATE_DIST || process.env.ROBINCODE_UPDATE_GITHUB)) {
-      setTimeout(() => updates.check(), TEST ? 3000 : 20000);
+      setTimeout(() => updates.check(), 3000);
       setInterval(() => updates.check(), 6 * 3600e3).unref?.();
     }
     // where it was last time, if that still fits on a screen
