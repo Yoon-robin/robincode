@@ -6,7 +6,7 @@
 // thinks. A long finished run of steps folds into one summary line.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DiffLines, editRows, writeRows } from "./Diff.jsx";
-import { CopyButton } from "./Markdown.jsx";
+import { CopyButton, RevealButton } from "./Markdown.jsx";
 import { Icon, Tag } from "./icons.jsx";
 import { useNow, seconds } from "./time.js";
 import { glide } from "./api.js";
@@ -14,6 +14,8 @@ import { glide } from "./api.js";
 const TAG = { run: "[ .. ]", ok: "[ OK ]", fail: "[FAIL]", skip: "[SKIP]" };
 const ASKS = new Set(["powershell", "bash", "edit", "write", "webfetch"]);
 const LIVE_LINES = 8;
+// the steps about one file: it can be shown in Explorer once done
+const FILE_TOOLS = new Set(["read", "edit", "write"]);
 const THINK_CHARS = 1600; // more than the box's four lines hold, even one long line
 const FOLD_AT = 5; // steps in one run before a finished run folds into a summary
 // the keys that answer a question, in the order of its buttons
@@ -281,6 +283,9 @@ const Step = memo(function Step({ tool, onDecide }) {
                   <pre className="step-out">{tool.output}</pre>
                   <CopyButton text={tool.output} className="mini-btn out-copy" />
                 </div>
+              )}
+              {FILE_TOOLS.has(tool.name) && tool.status === "ok" && tool.args?.path && (
+                <div className="step-file"><RevealButton path={String(tool.args.path)} /></div>
               )}
             </div>
           )}

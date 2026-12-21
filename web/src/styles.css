@@ -716,6 +716,8 @@ html.glass .conv[aria-current="true"] { --conv-bg: var(--press); background: rgb
 }
 .step.fail .step-out { border-color: rgb(229 71 90 / 35%); }
 .out { position: relative; }
+/* a done read/edit/write: its file in Explorer, under what it showed */
+.step-file { display: flex; justify-content: flex-end; padding-top: 6px; }
 .out-copy { position: absolute; top: 6px; right: 6px; background: var(--card); opacity: 0; transition: opacity 0.15s, background-color 0.15s, color 0.15s; }
 .out:hover .out-copy, .out-copy:focus-visible { opacity: 1; }
 /* a running command's last lines, under its step */

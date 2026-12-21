@@ -6,7 +6,7 @@ import { api, connect, pickerUrl, picUrl, glide } from "./api.js";
 import { askingTool, initial, reducer } from "./store.js";
 import { fileHunks } from "./hunks.js";
 import { Composer, PICTURE_TYPES } from "./Composer.jsx";
-import { CopyButton, Markdown } from "./Markdown.jsx";
+import { CopyButton, Markdown, RevealButton } from "./Markdown.jsx";
 import { ANSWER_KEYS, REVEAL, ShellRun, TodoPanel, ToolGroup, describe, latestTodo } from "./Tools.jsx";
 import { AppMark, Icon, Tag } from "./icons.jsx";
 import { ago, seconds, useNow } from "./time.js";
@@ -1730,6 +1730,7 @@ function ChangeFile({ f, busy, open, onToggle, onRevert, onPut, onHunk, onNote }
           {STATE_WORD[f.state] && <span className="chg-badge">{STATE_WORD[f.state]}</span>}
           {stat && !f.reverted && <span className="step-delta"><span className="add">+{stat.add}</span>{stat.del > 0 && <span className="del">−{stat.del}</span>}</span>}
         </button>
+        {f.state !== "deleted" && !(f.reverted && f.state === "added") && <RevealButton path={f.path} />}
         {f.reverted ? (
           <span className="chg-done">되돌렸어요{f.undo !== undefined && f.undo !== null && <button type="button" className="mini-btn" disabled={busy} onClick={onPut}>다시 살리기</button>}</span>
         ) : f.undo ? (

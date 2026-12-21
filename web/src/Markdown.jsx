@@ -6,6 +6,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import hljs from "highlight.js/lib/core";
 import { Icon } from "./icons.jsx";
+import { api } from "./api.js";
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
 import cpp from "highlight.js/lib/languages/cpp";
@@ -48,6 +49,21 @@ export function CopyButton({ text, label = "복사", className = "mini-btn" }) {
     <button type="button" className={done === "ok" ? `${className} swapped` : className} onClick={copy}>
       <Icon key={done === "ok" ? "check" : "copy"} name={done === "ok" ? "check" : "copy"} />
       <span>{done === "ok" ? "복사했어요" : done === "fail" ? "복사하지 못했어요" : label}</span>
+    </button>
+  );
+}
+
+// a file of this conversation shown in Explorer, picked out (server /api/reveal)
+export function RevealButton({ path, className = "mini-btn" }) {
+  const [fail, setFail] = useState(null);
+  const reveal = () => api("/api/reveal", { path }).then(() => setFail(null), (e) => {
+    setFail(e.message);
+    setTimeout(() => setFail(null), 2400);
+  });
+  return (
+    <button type="button" className={className} onClick={reveal} title={fail || path} aria-label={`탐색기에서 보기: ${path}`}>
+      <Icon name="folder" />
+      <span>{fail ? "열지 못했어요" : "탐색기"}</span>
     </button>
   );
 }

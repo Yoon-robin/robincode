@@ -2894,6 +2894,16 @@ const server = createServer(async (req, res) => {
         send(res, 200, { ok: true });
         return;
       }
+      case "/api/reveal": {
+        // a file robin sees in this conversation (a step, a changed file),
+        // picked out in an Explorer window: shown, never opened or run
+        const at = body.path ? toolPath(cur.cwd || cwd, String(body.path)) : "";
+        if (!at || !existsSync(at)) { send(res, 404, { error: "그 파일이 없어요." }); return; }
+        // explorer.exe reads its own line: /select,"<path>" (a Windows name has no ")
+        spawn("explorer.exe", [`/select,"${at}"`], { windowsVerbatimArguments: true, stdio: "ignore", detached: true }).on("error", () => {}).unref();
+        send(res, 200, { ok: true });
+        return;
+      }
       case "/api/changes": {
         // what this conversation changed; { revert: path } puts one back as
         // it was, { put: path, hash } puts back what a revert took away

@@ -211,6 +211,8 @@ ok(!readFileSync(join(work, "README.md"), "utf8").includes("계획대로"), "두
 await sheet.getByRole("button", { name: "다시 살리기" }).click();
 await page.waitForTimeout(500);
 ok(readFileSync(join(work, "README.md"), "utf8") === fixed, "다시 살리기");
+// (not pressed here: it opens an Explorer window on the desktop)
+ok(await sheet.getByRole("button", { name: "탐색기에서 보기: README.md" }).count() === 1, "검토 창: 파일마다 탐색기 단추");
 await page.keyboard.press("Escape");
 await page.waitForTimeout(300);
 await say("/mode ask");
@@ -414,6 +416,8 @@ const call = (path, body) => page.evaluate(async ([at, what]) => {
   const res = await fetch(at, { method: "POST", headers: { "content-type": "application/json", "x-robincode-token": sessionStorage.getItem("robincode-token") || "" }, body: JSON.stringify(what) });
   return { status: res.status, data: await res.json().catch(() => ({})) };
 }, [path, body]);
+// from here, not the page (its 404 would be a console error)
+ok((await fetch(new URL("/api/reveal", url), { method: "POST", headers: { "content-type": "application/json", "x-robincode-token": new URL(url).hash.match(/t=([^&]+)/)[1] }, body: JSON.stringify({ path: "없는-파일.txt" }) })).status === 404, "없는 파일은 탐색기로 열지 않음(404)");
 await say("문법 깨는 수정 해 줘");
 ok(await through() === "idle", "문법 깨: 차례가 끝남");
 ok(readFileSync(join(work, "src", "broken.js"), "utf8").trim() === 'console.log("hi");', "고친 뒤 검사: 문법 오류를 알려 모델이 다시 고침");
