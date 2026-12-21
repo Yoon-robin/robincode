@@ -17,9 +17,9 @@
 // An installed copy (version.json in `dir`: the zip from ai.yoonrobin.xyz,
 // or RobinCode-Setup.exe from GitHub) also updates itself (update.cjs) and
 // puts its shortcuts on the desktop and the Start menu the first time.
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, screen, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } = require("electron");
 const { execFileSync, spawn } = require("node:child_process");
-const { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } = require("node:fs");
 const { dirname, join } = require("node:path");
 
 // the first screen while the server starts: the window's glass (the sidebar's
@@ -114,8 +114,50 @@ module.exports = function start(dir) {
   };
 
   // Keep the Robin login out of the agent, the local page and persistent Chromium storage.
+  // What is kept is RobinAI's renewal grant for this app (login.bin, encrypted
+  // with Windows' own DPAPI through safeStorage): it gets the next hour's access
+  // without the window until the login it came from ends (7 days), and it never
+  // goes to the server process (robin 2026-12-21 "왜 로그인 저장이 안돼")
+  // ROBINCODE_AI: a test's own RobinAI
+  const ai = (TEST && process.env.ROBINCODE_AI) || "https://ai.yoonrobin.xyz";
+  const renewFile = join(home, "login.bin");
+  function loadRenew() {
+    try {
+      const kept = JSON.parse(safeStorage.decryptString(readFileSync(renewFile)));
+      if (kept.until > Date.now() + 60000 && typeof kept.renew === "string") return kept.renew;
+    } catch { /* none, or not readable here: the window again */ }
+    dropRenew();
+    return null;
+  }
+  function saveRenew(grant) {
+    if (!grant.renew || !safeStorage.isEncryptionAvailable()) return;
+    try { writeFileSync(renewFile, safeStorage.encryptString(JSON.stringify({ renew: grant.renew, until: grant.renewUntil }))); }
+    catch (e) { log(`[로그인] 로그인을 저장하지 못했어요: ${e.message}\n`); }
+  }
+  function dropRenew() { try { rmSync(renewFile, { force: true }); } catch { /* held: tried again next time */ } }
+  // { token, expires } of the next hour from the kept login; null: none (or it ended)
+  async function renewAccess() {
+    const renew = existsSync(renewFile) ? loadRenew() : null;
+    if (!renew) return null;
+    let response;
+    try {
+      response = await fetch(ai + "/api/robincode/renew", {
+        method: "POST", headers: { Origin: ai, Authorization: "Bearer " + renew },
+        redirect: "error", signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      return { error: "RobinAI에 연결하지 못했어요. 인터넷 연결을 확인해 주세요." };
+    }
+    // refused, or a RobinAI without renewals (404): the window, as before
+    if ([401, 403, 404].includes(response.status)) { dropRenew(); return null; }
+    const grant = response.ok ? await response.json().catch(() => null) : null;
+    // the server waits for an answer: a broken one is an error, not a throw
+    if (!grant?.token) return { error: "로그인을 확인하지 못했어요. 잠시 뒤에 다시 해 주세요." };
+    return { token: grant.token, expires: grant.expires };
+  }
   async function login() {
-    const ai = "https://ai.yoonrobin.xyz";
+    const kept = await renewAccess();
+    if (kept) return kept;
     const popup = new BrowserWindow({
       parent: win, modal: true, width: 520, height: 720, autoHideMenuBar: true, show: !TEST,
       webPreferences: { partition: "login-" + require("node:crypto").randomUUID(), sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -131,7 +173,7 @@ module.exports = function start(dir) {
     try {
       const cookie = await new Promise((done, fail) => {
         const changed = (_, item, cause, removed) => {
-          if (!removed && item.name === "__Host-ai" && item.domain === "ai.yoonrobin.xyz" && item.secure && item.httpOnly)
+          if (!removed && item.name === "__Host-ai" && item.domain === new URL(ai).hostname && item.secure && item.httpOnly)
             done(item.value);
         };
         cookies.on("changed", changed);
@@ -145,7 +187,9 @@ module.exports = function start(dir) {
       });
       if (response.status === 403) return { error: "이 계정에는 RobinCode 사용 권한이 없어요." };
       if (!response.ok) return { error: "로그인을 확인하지 못했어요. 다시 로그인해 주세요." };
-      return await response.json();
+      const grant = await response.json();
+      saveRenew(grant);
+      return { token: grant.token, expires: grant.expires };
     } catch {
       return { error: "RobinAI에 연결하지 못했어요. 인터넷 연결을 확인해 주세요." };
     } finally {
@@ -161,6 +205,8 @@ module.exports = function start(dir) {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", ROBINCODE_PARENT: String(process.pid) }, // the server ends when this does, even by a crash
     });
     server.on("message", async (message) => {
+      // robin signed out in the window: the kept login goes too
+      if (mine && message?.type === "logout") { dropRenew(); return; }
       if (!mine || message?.type !== "login") return;
       const result = await login();
       if (server?.connected) server.send(result);

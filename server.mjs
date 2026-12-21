@@ -2562,6 +2562,8 @@ const server = createServer(async (req, res) => {
         if (body.logout) {
           if (signingIn || runningList().length) { send(res, 409, { error: "진행 중인 작업을 먼저 마쳐 주세요." }); return; }
           forgetAccess();
+          // and the login RobinCode.exe keeps for the next start
+          if (process.connected) process.send({ type: "logout" });
           await runtime?.removeRuntimeApiKey("robinai");
           refreshGpu();
         } else {
