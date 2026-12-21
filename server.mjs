@@ -69,7 +69,7 @@ let cwd = PICK && !given ? null : resolve(given || process.cwd());
 const INSTALLED = existsSync(join(here, "version.json"));
 const ACCOUNT = INSTALLED && !FAKE && JSON.parse(readFileSync(join(here, "version.json"), "utf8")).github === true;
 const HOME_REPO = INSTALLED ? null : resolve(here, "..");
-const MODEL_ID = "qwen3.8-27b-uncensored-aggressive";
+const MODEL_ID = "qwen4-35b-a3b-uncensored-balanced";
 // ROBINCODE_HOME moves settings, saved conversations and the window profile (tests)
 const appDir = process.env.ROBINCODE_HOME || join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "RobinCode");
 const agentDir = join(appDir, "agent");
@@ -361,7 +361,7 @@ function gpuRequest(command) {
 
 // robinai-gpu's progress while a rent or start waits, one line whose parts are
 // split by " · ":
-//   진행: 단계 3/5 모델 받기 · 7.4/18.9GB · 480Mbps · 2분 15초 지남 · 약 4분 남음 · <more>
+//   진행: 단계 3/5 모델 받기 · 7.4/45.1GB · 480Mbps · 2분 15초 지남 · 약 4분 남음 · <more>
 // -> { step, of, name, got, total, mbps, since, left, at, more } (since: when
 // it began, ms; left: minutes left at `at`)
 function parseProgress(line, now = Date.now()) {
@@ -870,7 +870,7 @@ function needsYes(conv, name, input) {
 }
 
 // ---- the model going round in circles ------------------------------------------
-const SAMPLE_THINK = { temperature: 0.6, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0.5 };
+const SAMPLE_THINK = { temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0, presence_penalty: 0.5 };
 const SAMPLE_PLAIN = { temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, presence_penalty: 0.5 };
 // tool patterns robin's turn can fall into (Gemini CLI, OpenHands, Pydantic AI
 // do the same): the same call 3 times, two to four calls taken in turn 3
@@ -1136,7 +1136,7 @@ const approvalsFor = (conv) => ({
   name: "robincode-approvals",
   hidden: true,
   factory: (pi) => {
-    // Qwen's own sampling for each mode, and a little presence penalty: with
+    // Qwen4's own sampling for each mode (its model card), and a little presence penalty: with
     // thinking on and none, it could think "wait, let me check again" until
     // max_tokens (robin 2026-11-09 "무한루프에 빠지다가 멈춰버리는데"). Kept
     // small: llama.cpp applies it over the last 64 tokens, and code repeats.
@@ -1832,7 +1832,7 @@ async function startSession(sessionManager, base = cwd, ticket = null) {
           apiKey: "set-at-runtime",
           compat: { thinkingFormat: "qwen-chat-template", supportsDeveloperRole: false, maxTokensField: "max_tokens" },
           models: [{
-            id: MODEL_ID, name: "Qwen3.8-27B (RobinAI GPU)", reasoning: true, input: ["text", "image"],
+            id: MODEL_ID, name: "Qwen4-35B (RobinAI GPU)", reasoning: true, input: ["text", "image"],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             // the GPU's 262144-token pool is shared by two slots and RobinAI chat
             contextWindow: 131072, maxTokens: 16384,
@@ -2225,7 +2225,7 @@ const state = () => {
   const firstWords = first ? titleOf(wordsOf(first.content)) : "";
   return {
     version: versionOut(),
-    cwd, chat: !!cur?.chat, folder: cur?.chat ? "" : cwd ? basename(cwd) || cwd : "", starters: !cur?.chat && cwd ? startersOf(cwd) : [], model: "Qwen3.8-27B", fake: FAKE, gpuFake: !!FAKE_GPU, account: ACCOUNT, access: accessUntil, gpu, gpuJob: job, mode: cur?.mode || "ask", thinking: !!settings.thinking,
+    cwd, chat: !!cur?.chat, folder: cur?.chat ? "" : cwd ? basename(cwd) || cwd : "", starters: !cur?.chat && cwd ? startersOf(cwd) : [], model: "Qwen4-35B", fake: FAKE, gpuFake: !!FAKE_GPU, account: ACCOUNT, access: accessUntil, gpu, gpuJob: job, mode: cur?.mode || "ask", thinking: !!settings.thinking,
     busy: busyNow(), compacting: !!session?.isCompacting, context: contextUsage(), history: history(),
     sessionFile: session?.sessionFile || null,
     asking: [...asking.values()].filter((a) => a.conv === cur).map(({ id, name, args, rule, risk, was }) => ({ id, name, args, rule, risk, was })),

@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 import { appendFileSync } from "node:fs";
 
 const port = Number(process.argv[2] || process.env.ROBINCODE_FAKE_PORT || 18093);
-const MODEL = "qwen3.8-27b-uncensored-aggressive";
+const MODEL = "qwen4-35b-a3b-uncensored-balanced";
 
 function sse(res, chunk) {
   if (res.cid) chunk.id = res.cid;

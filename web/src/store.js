@@ -7,7 +7,7 @@ export const BLOCKED = "허락하지 않았어요";
 export const initial = {
   link: false, // the event stream is up
   ready: false, // the first state arrived
-  info: { cwd: "", folder: "", chat: false, model: "Qwen3.8-27B" }, // chat: a plain conversation (no folder)
+  info: { cwd: "", folder: "", chat: false, model: "Qwen4-35B" }, // chat: a plain conversation (no folder)
   fake: false,
   gpu: { state: "unknown" },
   gpuFake: false, // a fake GPU helper (tests): the on/off buttons show with the fake model
