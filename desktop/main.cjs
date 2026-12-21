@@ -89,7 +89,7 @@ module.exports = function start(dir) {
   let updateState = mine ? { version: mine.version, github: !!mine.github } : null;
   if (mine) {
     const { updater } = require("./update.cjs");
-    updates = updater({ mine, home, log, tell: (s) => { updateState = s; win?.webContents.send("robincode:update", s); } });
+    updates = updater({ mine, here: dir, home, log, tell: (s) => { updateState = s; win?.webContents.send("robincode:update", s); } });
   }
   const downloaded = mine && dir.startsWith(join(home, "versions"));
   function shortcuts() {

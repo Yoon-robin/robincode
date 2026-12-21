@@ -1,7 +1,8 @@
 // Updates for an installed RobinCode (robin 2026-11-09 "자동업데이트기능만들어줘":
 // downloaded on its own, used from the next start). latest.json says the
 // newest, and robincode-app-<version>.zip is RobinCode without Electron
-// (~40 MB). Where they are:
+// (19 MB; robincode-code-<version>.zip the same without the packages and
+// fonts, 0.6 MB, for a copy that has them already). Where they are:
 //   the server   robin's own copies (the zip from ai.yoonrobin.xyz): over
 //                `ssh contabo` from /opt/stack/robincode-dist, which RobinCode
 //                needs there anyway (the model, the GPU)
@@ -17,7 +18,7 @@
 // over this one.
 const { execFile } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
+const { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
@@ -76,9 +77,36 @@ function githubSource(url = GITHUB) {
   };
 }
 
-// mine: { version, build, electron, github } of the running copy; home:
-// settings folder; log(text); tell(state) for the window. Returns { check, state }.
-function updater({ mine, home, log, tell, electron = process.versions.electron, source = mine.github ? githubSource() : serverSource(process.env.ROBINCODE_UPDATE_HOST || "contabo") }) {
+// what the code zip leaves out (release-robincode.mjs): the same in every
+// version built on the same packages and fonts
+const BASE = ["node_modules", "fonts"];
+// file by file: fs.cpSync of a folder under a Korean name (바탕화면, a Korean
+// user name) has ended Node without a word (release-robincode.mjs)
+function copyTree(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    if (e.isDirectory()) copyTree(join(from, e.name), join(to, e.name));
+    else if (e.isFile()) copyFileSync(join(from, e.name), join(to, e.name));
+  }
+}
+// one file of the release (app or code of latest.json) from source, unpacked into tmp
+async function unpack(source, file, zip, tmp) {
+  await source.get(file.file, zip);
+  if ((await sha256(zip)) !== file.sha256) { rmSync(zip, { force: true }); throw new Error("받은 파일이 깨졌어요(sha256이 달라요)"); }
+  mkdirSync(tmp, { recursive: true });
+  // tar.exe (Windows 10+) opens zip files
+  const x = await run(join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", tmp], 5 * 60000);
+  rmSync(zip, { force: true });
+  if (!x.ok || !existsSync(join(tmp, "version.json")) || !existsSync(join(tmp, "desktop", "main.cjs"))) {
+    rmSync(tmp, { recursive: true, force: true });
+    throw new Error(`새 버전을 풀지 못했어요: ${x.err.trim().slice(0, 160)}`);
+  }
+}
+
+// mine: { version, build, electron, github, base } of the running copy; here:
+// its folder; home: settings folder; log(text); tell(state) for the window.
+// Returns { check, state }.
+function updater({ mine, here, home, log, tell, electron = process.versions.electron, source = mine.github ? githubSource() : serverSource(process.env.ROBINCODE_UPDATE_HOST || "contabo") }) {
   const versions = join(home, "versions");
   let state = { version: mine.version, github: !!mine.github, ready: null, shell: null, setup: null, checking: false, downloading: null, checkedAt: 0, error: null };
   const set = (change) => { state = { ...state, ...change }; tell(state); };
@@ -127,16 +155,24 @@ function updater({ mine, home, log, tell, electron = process.versions.electron, 
         const tmp = join(versions, `${latest.version}.tmp`);
         rmSync(tmp, { recursive: true, force: true });
         log(`새 버전 ${latest.version}을 받는 중이에요.\n`);
-        await source.get(latest.app.file, zip);
-        if ((await sha256(zip)) !== latest.app.sha256) { rmSync(zip, { force: true }); throw new Error("받은 파일이 깨졌어요(sha256이 달라요)"); }
-        mkdirSync(tmp, { recursive: true });
-        // tar.exe (Windows 10+) opens zip files
-        const x = await run(join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", tmp], 5 * 60000);
-        rmSync(zip, { force: true });
-        if (!x.ok || !existsSync(join(tmp, "version.json")) || !existsSync(join(tmp, "desktop", "main.cjs"))) {
-          rmSync(tmp, { recursive: true, force: true });
-          throw new Error(`새 버전을 풀지 못했어요: ${x.err.trim().slice(0, 160)}`);
+        // the code alone (latest.code, under 1 MB) when the packages and fonts
+        // here are the ones it was built on (base): they are copied from here
+        // instead of coming again in the whole zip (19 MB, 8 000 files)
+        const code = latest.code;
+        let done = false;
+        if (here && code && safe(code.file) && /^[0-9a-f]{64}$/.test(code.sha256 || "") && code.base && code.base === mine.base
+          && BASE.every((d) => existsSync(join(here, d)))) {
+          try {
+            await unpack(source, code, zip, tmp);
+            for (const d of BASE) copyTree(join(here, d), join(tmp, d));
+            done = true;
+          } catch (e) {
+            // the whole zip has all of it
+            rmSync(tmp, { recursive: true, force: true });
+            log(`새 버전 ${latest.version}의 코드만 받지 못해서 전부 받아요: ${e.message}\n`);
+          }
         }
+        if (!done) await unpack(source, latest.app, zip, tmp);
         // what came is the version latest.json named
         let inside = null;
         try { inside = JSON.parse(readFileSync(join(tmp, "version.json"), "utf8")); } catch { /* checked below */ }
