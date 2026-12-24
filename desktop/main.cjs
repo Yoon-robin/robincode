@@ -116,7 +116,8 @@ module.exports = function start(dir) {
   // Keep the Robin login out of the agent, the local page and persistent Chromium storage.
   // What is kept is RobinAI's renewal grant for this app (login.bin, encrypted
   // with Windows' own DPAPI through safeStorage): it gets the next hour's access
-  // without the window until the login it came from ends (7 days), and it never
+  // without the window until the login it came from ends (30 days without use;
+  // each use puts that off, and brings the next renewal grant), and it never
   // goes to the server process (robin 2026-12-21 "왜 로그인 저장이 안돼")
   // ROBINCODE_AI: a test's own RobinAI
   const ai = (TEST && process.env.ROBINCODE_AI) || "https://ai.yoonrobin.xyz";
@@ -153,6 +154,7 @@ module.exports = function start(dir) {
     const grant = response.ok ? await response.json().catch(() => null) : null;
     // the server waits for an answer: a broken one is an error, not a throw
     if (!grant?.token) return { error: "로그인을 확인하지 못했어요. 잠시 뒤에 다시 해 주세요." };
+    saveRenew(grant);
     return { token: grant.token, expires: grant.expires };
   }
   async function login() {
